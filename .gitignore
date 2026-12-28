@@ -7,3 +7,10 @@ Models/*.onnx
 Models/*.bin
 .DS_Store
 Local.xcconfig
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/app/.cxx/
+*.keystore
+*.jks
+android/signing.properties

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".BenchActivity" android:exported="true" android:taskAffinity="com.saturnstudio.tinykey.bench"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" android:windowSoftInputMode="adjustResize|stateVisible" />
+        <activity android:name=".StoreShotActivity" android:exported="true" android:taskAffinity="com.saturnstudio.tinykey.shots"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    </application>
+</manifest>

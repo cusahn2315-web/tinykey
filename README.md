@@ -1,11 +1,11 @@
 # tinykey
 
-말로 쓰고, 손에 맞춰 치는 iPhone 키보드.
+말로 쓰고, 손에 맞춰 치는 키보드. iPhone(iOS 18 이상)과 안드로이드(9 이상, arm64)에서 씁니다.
 
-1. **구독 없는 받아쓰기.** 녹음도 인식도 전부 iPhone 안에서 합니다.
+1. **구독 없는 받아쓰기.** 녹음도 인식도 전부 휴대폰 안에서 합니다.
 2. **손에 맞춰지는 자판.** 엄지가 실제로 닿는 자리를 배워 키 모양을 바꿉니다.
 
-An iPhone keyboard with push-to-talk dictation that never leaves the device (no subscription, no server), and letter keys that reshape to where your thumbs land. Korean and English.
+A keyboard for iPhone and Android with push-to-talk dictation that never leaves the device (no subscription, no server), and letter keys that reshape to where your thumbs land. Korean and English.
 
 - **누르고 말하고, 떼면 입력.** 위로 밀면 취소.
 - **클라우드 없음.** 네트워크 코드, 계정, 분석 도구가 없습니다. 비행기 모드에서도 똑같이 동작합니다.
@@ -14,8 +14,9 @@ An iPhone keyboard with push-to-talk dictation that never leaves the device (no 
 - **자판은 한글 두벌식과 영어 QWERTY.** 몇 줄만 쳐 보면 키가 손에 맞춰지고, 평소에 칠 때도 조금씩 배웁니다. 저장하는 것은 키마다 누른 자리의 평균뿐입니다.
 
 iPhone 17e에서 잰 값: 5초 음성을 0.25초(모델 로딩 포함), 70초 음성을 1.7초에 인식. 키보드 최대 메모리 106 MB.
+갤럭시 S10+(2019)에서 잰 값: 5.3초 음성을 1.1초(모델 로딩 포함), 13초 음성을 1.4초에 인식.
 
-## 동작 방식
+## 동작 방식 (iPhone)
 
 | 단계 | 하는 일 | 코드 |
 | --- | --- | --- |
@@ -29,9 +30,21 @@ iOS는 키보드에서 일반 오디오 API로 녹음하는 것을 안정적으�
 
 **전체 접근 허용**이 필요합니다. 이 설정이 없으면 iOS가 키보드에 마이크를 주지 않습니다. 끈 상태에서도 글자 자판은 그대로 쓸 수 있습니다.
 
-## 빌드
+## 동작 방식 (안드로이드)
 
-iOS 26 이상, Xcode, Rust, [XcodeGen](https://github.com/yonaskolb/XcodeGen)이 필요합니다.
+`android/`에 따로 있는 Kotlin 앱입니다. iPhone 앱과 코드를 나눠 쓰지는 않고, 인식 엔진과 모델, 화면과 동작이 같습니다. **인터넷 권한이 없어서** 앱이 무엇도 보낼 수 없습니다.
+
+| 단계 | 하는 일 | 코드 (`android/app/src/main/java/com/saturnstudio/tinykey/`) |
+| --- | --- | --- |
+| 녹음 | `AudioRecord`, 16 kHz | `Mic.kt`, `Talk.kt` |
+| 언어 판별·인식 | tinyasr (JNI) | `Engine.kt`, `../../../../cpp/tinykey.c` |
+| 입력 | `InputMethodService`, `InputConnection` | `KeyboardService.kt` |
+| 글자 자판 | 한글 조합, 키 배치와 손 맞춤, 터치 | `Hangul.kt`, `KeyLayout.kt`, `Typer.kt`, `LetterBoard.kt` |
+| 앱 | 온보딩, 기록, 설정 (Compose) | `MainActivity.kt`, `Onboarding.kt`, `Home.kt` |
+
+## 빌드 (iPhone)
+
+Xcode, Rust, [XcodeGen](https://github.com/yonaskolb/XcodeGen)이 필요합니다.
 
 ```sh
 git clone https://github.com/dkaraush/tinyasr
@@ -43,10 +56,22 @@ open tinykey.xcodeproj
 
 `Local.xcconfig` 파일을 만들어 `DEVELOPMENT_TEAM = 내팀ID` 한 줄을 넣고, `project.yml`의 번들 ID와 App Group을 자신의 것으로 바꾸세요. App Group은 `Shared/Shared.swift`와 두 `.entitlements`에도 있습니다.
 
+## 빌드 (안드로이드)
+
+Android Studio(SDK 36, NDK 27)와 Rust가 필요합니다.
+
+```sh
+rustup target add aarch64-linux-android
+TINYASR_SRC=$PWD/tinyasr ./scripts/build_tinyasr_android.sh   # 라이브러리와 모델 준비
+cd android && ./gradlew :app:installDebug
+```
+
+스토어용 빌드에 서명하려면 `android/signing.properties`(커밋하지 않음)가 필요합니다. 항목은 `android/app/build.gradle.kts`에 있습니다.
+
 ## 개인정보
 
 [PRIVACY.md](PRIVACY.md)
 
 ## 라이선스
 
-GPL-3.0-or-later (`LICENSE`). tinyasr와 그 모델도 같은 라이선스입니다. 함께 쓴 오픈소스는 `NOTICES.txt`에 있습니다.
+GPL-3.0-or-later (`LICENSE`). tinyasr와 그 모델도 같은 라이선스입니다. 함께 쓴 오픈소스는 `NOTICES.txt`(iPhone)와 `android/NOTICES.txt`에 있습니다.
