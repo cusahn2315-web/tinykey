@@ -81,4 +81,4 @@ cd android && ./gradlew :app:installDebug
 
 GPL-3.0-or-later (`LICENSE`). tinyasr와 그 모델도 같은 라이선스입니다. 함께 쓴 오픈소스는 `NOTICES.txt`(iPhone)와 `android/NOTICES.txt`에 있습니다.
 
-Google Play 및 Google Play 로고는 Google LLC의 상표입니다. TestFlight는 Apple Inc.의 상표입니다.
+Google Play 및 Google Play 로고는 Google LLC의 상표입니다. Apple 로고와 TestFlight는 Apple Inc.의 상표입니다.
