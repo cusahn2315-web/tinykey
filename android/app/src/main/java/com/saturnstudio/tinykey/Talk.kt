@@ -50,7 +50,9 @@ class Talk(private val context: Context) {
         mic.start()
         Engine.prepare(Store.lang)
         main.postDelayed({
-            if (take == current && pressing && heardAt == 0L) abandon("마이크가 켜지지 않았어요. 다시 눌러 주세요")
+            if (take != current || !pressing || heardAt != 0L) return@postDelayed
+            abandon("마이크가 켜지지 않았어요. 다시 눌러 주세요")
+            mic.renew()
         }, 3000)
         return true
     }
@@ -73,6 +75,9 @@ class Talk(private val context: Context) {
         val current = take
         main.postDelayed({ if (take == current && state.phase == Phase.PROCESSING) recognize() }, 250)
     }
+
+    /** The microphone stays open from now on, also between two presses. */
+    fun hold(on: Boolean) = mic.hold(on && granted)
 
     /** The keyboard or the app went away while the button was down. What is already being recognized goes on. */
     fun leave() { if (pressing) release(cancelled = true) }

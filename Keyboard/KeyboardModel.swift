@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Lives for the whole extension process (controllers come and go). Hold: record. Release: recognize and type.
-/// Everything happens here, in the keyboard: the microphone is on only while the button is held.
+/// Everything happens here, in the keyboard. The microphone is on only while the button is held, unless the user wants it
+/// kept open (muted) for as long as the keyboard is there.
 final class KeyboardModel: ObservableObject {
     static let shared = KeyboardModel()
 
@@ -28,6 +29,7 @@ final class KeyboardModel: ObservableObject {
     private let asrQueue = DispatchQueue(label: "tinykey.asr", qos: .userInitiated)
     private var pressing = false
     private var take = 0                    // one per press; a result of an earlier take is dropped
+    private var talkedInto: UUID?           // the field it was spoken into
     private var samples: [Float] = []
     private var loudness = Loudness()
     private var pressedAt = Date()
@@ -94,12 +96,14 @@ final class KeyboardModel: ObservableObject {
         offsets = prefs.fitKeys ? typer.fit.offsets() : [:]     // the keys only move between two appearances
         typer.reset()
         showTyper()
-        mic.attach(to: c.view)             // loads the capture page; the microphone stays off
+        mic.attach(to: c.view)             // loads the capture page; the microphone stays off ...
+        mic.hold(prefs.keepMic)            // ... unless the user wants it at hand
     }
 
     func disappear(_ c: UIInputViewController) {
         guard controller === c else { return }     // a newer controller already took over
         if pressing { pressEnded(cancelled: true) }
+        mic.hold(false)
         controller = nil
         field.proxy = nil
         typer.reset()
@@ -121,6 +125,7 @@ final class KeyboardModel: ObservableObject {
         typer.finish()
         take += 1
         pressing = true
+        talkedInto = controller?.textDocumentProxy.documentIdentifier
         cancelArmed = false
         samples.removeAll(keepingCapacity: true)
         loudness = Loudness()
@@ -232,8 +237,8 @@ final class KeyboardModel: ObservableObject {
         }
         TK.log("kbd", String(format: "%.1f s in %d ms, %d chars", seconds, ms, text.count))
         guard !text.isEmpty else { flash("아무 말도 들리지 않았어요"); return }
-        // Gone from the screen meanwhile: the text field is another one now, so only the history gets it.
-        if let proxy = controller?.textDocumentProxy {
+        // Another field, or none, by now: only the history gets it.
+        if let proxy = controller?.textDocumentProxy, proxy.documentIdentifier == talkedInto {
             if let last = proxy.documentContextBeforeInput?.last, !last.isWhitespace { proxy.insertText(" ") }
             proxy.insertText(text)
         }

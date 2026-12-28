@@ -1,12 +1,12 @@
 # 개인정보 처리방침
 
-시행일: 2026년 12월 28일
+시행일: 2026년 12월 29일
 
 **tinykey는 어떤 개인정보도 수집하거나 전송하지 않습니다.** 서버, 계정, 광고, 분석 도구가 없습니다.
 
 | 항목 | 처리 방식 |
 | --- | --- |
-| 목소리 | 키보드의 버튼(또는 앱의 말하기 버튼)을 누르는 동안에만 마이크를 켭니다. 소리는 메모리에만 있고, 휴대폰 안에서 글자로 바꾼 뒤 지웁니다. 파일로 저장하지 않습니다. |
+| 목소리 | 키보드의 버튼(또는 앱의 말하기 버튼)을 누르는 동안에만 마이크를 켭니다. 설정에서 ‘마이크 켜 두기’(처음에는 꺼져 있음)를 켜면 키보드가 열려 있는 동안 마이크를 열어 둡니다. 이때도 버튼을 누르지 않는 동안의 소리는 쓰지 않습니다. iPhone에서는 열자마자 음소거하고, 안드로이드에서는 들어오는 즉시 버립니다. 소리는 메모리에만 있고, 휴대폰 안에서 글자로 바꾼 뒤 지웁니다. 파일로 저장하지 않습니다. |
 | 받아쓴 글 | 입력창에 넣고, 이 휴대폰의 tinykey 기록에 최근 200개까지 저장합니다. 앱에서 지우거나 기록 저장을 끌 수 있습니다. |
 | 자판으로 친 글 | 입력창에만 넣습니다. 저장하지 않습니다. |
 | 자판을 누른 위치 | 키를 손에 맞추려고, 글자 키마다 누른 자리의 평균과 횟수만 이 휴대폰에 저장합니다. 무엇을 어떤 순서로 쳤는지는 저장하지 않습니다. 설정에서 끄거나 지울 수 있습니다. |
@@ -23,4 +23,4 @@
 
 ## Privacy policy (English)
 
-**tinykey collects and transmits no personal data.** It has no servers, accounts, ads or analytics. The microphone is on only while you hold the talk button; audio stays in memory, is turned into text on your phone, and is then discarded. Dictated text is typed into the field and kept in a history on your phone (the latest 200 entries), which you can delete or turn off. Text typed with the letter keys is not stored; to fit the keys to your hands, only the average position and the number of taps per letter key are kept on your phone, never what you typed or in which order, and you can turn this off or erase it. Settings and a small technical log, without dictated text, are also kept only on your phone. The Android app has no internet permission, keeps nothing from password fields, and is left out of cloud backups. If you back up your iPhone, the history may be part of that backup. Deleting the app deletes this data. Questions: <https://github.com/shaircast/tinykey/issues>
+**tinykey collects and transmits no personal data.** It has no servers, accounts, ads or analytics. The microphone is on only while you hold the talk button. If you turn on “keep the microphone open” (off by default), it stays open while the keyboard is on screen, but sound outside of a press is never used: it is muted as soon as it is open on iPhone, and discarded at once on Android. Audio stays in memory, is turned into text on your phone, and is then discarded. Dictated text is typed into the field and kept in a history on your phone (the latest 200 entries), which you can delete or turn off. Text typed with the letter keys is not stored; to fit the keys to your hands, only the average position and the number of taps per letter key are kept on your phone, never what you typed or in which order, and you can turn this off or erase it. Settings and a small technical log, without dictated text, are also kept only on your phone. The Android app has no internet permission, keeps nothing from password fields, and is left out of cloud backups. If you back up your iPhone, the history may be part of that backup. Deleting the app deletes this data. Questions: <https://github.com/shaircast/tinykey/issues>

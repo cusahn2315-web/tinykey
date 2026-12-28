@@ -312,10 +312,15 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("받아쓰기") {
+                Section {
                     Picker("언어", selection: $model.prefs.lang) {
                         ForEach(TK.Lang.allCases, id: \.self) { Text($0 == .auto ? "자동 (한국어·English)" : $0.label).tag($0) }
                     }
+                    Toggle("마이크 켜 두기", isOn: $model.prefs.keepMic).tint(Theme.mint)
+                } header: {
+                    Text("받아쓰기")
+                } footer: {
+                    Text("키보드가 열려 있는 동안 마이크를 미리 열어 둬서, 누르자마자 받아써요. 키보드가 열릴 때 마이크 표시가 잠깐 켜졌다가, 버튼을 누르기 전까지는 음소거돼요. 키보드가 열려 있는 동안 음악은 멈춰요.")
                 }
                 .listRowBackground(Theme.ink2)
 
@@ -359,7 +364,7 @@ struct SettingsView: View {
                 } header: {
                     Text("개인정보")
                 } footer: {
-                    Text("tinykey에는 서버도, 계정도, 분석 도구도 없어요. 마이크는 버튼을 누르는 동안에만 켜지고, 소리는 받아쓴 직후 메모리에서 지워져요.")
+                    Text("tinykey에는 서버도, 계정도, 분석 도구도 없어요. \(model.prefs.keepMic ? "마이크는 버튼을 누르는 동안에만 소리를 듣고" : "마이크는 버튼을 누르는 동안에만 켜지고"), 소리는 받아쓴 직후 메모리에서 지워져요.")
                 }
                 .listRowBackground(Theme.ink2)
 

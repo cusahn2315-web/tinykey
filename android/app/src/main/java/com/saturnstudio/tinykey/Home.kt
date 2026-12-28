@@ -293,11 +293,12 @@ private fun Settings(app: AppState, practice: () -> Unit, back: () -> Unit) {
         return
     }
     Titled("설정", back) {
-        Section("받아쓰기") {
+        Section("받아쓰기", "키보드가 열려 있는 동안 마이크를 켜 둬서, 누르자마자 받아써요. 버튼을 누르지 않을 때 들어온 소리는 바로 버려요. 그동안 휴대폰의 마이크 표시가 계속 켜져 있어요.") {
             Box {
                 Item("언어", value = Store.lang.menu) { menu = true }
                 Box(Modifier.align(Alignment.BottomEnd)) { LanguageMenu(menu) { menu = false } }
             }
+            Toggle("마이크 켜 두기", Store.keepMic) { Store.keepMic = it }
         }
         Section("기록", "기록은 이 휴대폰의 tinykey 앱 안에만 저장돼요. 클라우드 백업에도 넣지 않고, 녹음은 저장하지 않아요.") {
             Toggle("받아쓰기 기록 저장", Store.saveHistory) { Store.saveHistory = it }
@@ -313,7 +314,8 @@ private fun Settings(app: AppState, practice: () -> Unit, back: () -> Unit) {
             Item("키보드 바꾸기", color = Mint, onClick = app::chooseKeyboard)
             Item("처음 안내 다시 보기", color = Mint) { Store.onboardingStep = 0; Store.onboarded = false }
         }
-        Section("개인정보", "tinykey에는 서버도, 계정도, 분석 도구도 없고, 인터넷 권한 자체가 없어요. 마이크는 버튼을 누르는 동안에만 켜지고, 소리는 받아쓴 직후 메모리에서 지워져요.") {
+        val mic = if (Store.keepMic) "버튼을 누르는 동안의 소리만 받아쓰고" else "마이크는 버튼을 누르는 동안에만 켜지고"
+        Section("개인정보", "tinykey에는 서버도, 계정도, 분석 도구도 없고, 인터넷 권한 자체가 없어요. $mic, 소리는 받아쓴 직후 메모리에서 지워져요.") {
             Item("음성 인식", value = "tinyasr · 기기 안에서")
             Item("인터넷 권한", value = "없음")
             Item("수집하는 정보", value = "없음")

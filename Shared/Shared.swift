@@ -40,6 +40,7 @@ enum TK {
         var letters = false          // the keyboard shows the letter keys instead of the big button
         var hangul = true            // ... for Korean
         var fitKeys = true           // the letter keys follow the hand
+        var keepMic = false          // the microphone stays open (muted) while the keyboard is there
 
         init() {}
 
@@ -51,6 +52,7 @@ enum TK {
             letters = try c.decodeIfPresent(Bool.self, forKey: .letters) ?? d.letters
             hangul = try c.decodeIfPresent(Bool.self, forKey: .hangul) ?? d.hangul
             fitKeys = try c.decodeIfPresent(Bool.self, forKey: .fitKeys) ?? d.fitKeys
+            keepMic = try c.decodeIfPresent(Bool.self, forKey: .keepMic) ?? d.keepMic
         }
     }
 

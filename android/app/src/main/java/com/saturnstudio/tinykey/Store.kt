@@ -91,6 +91,9 @@ object Store {
         get() = fitKeysState
         set(v) { fitKeysState = v; prefs.edit().putBoolean("fitKeys", v).apply() }
 
+    /** The microphone stays open while the keyboard is there. */
+    var keepMic by observedFlag("keepMic")
+
     /** The keyboard shows the letter keys instead of the big button ... */
     var letters by flag("letters", false)
     /** ... for Korean. */

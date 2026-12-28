@@ -35,6 +35,13 @@ interface KeyboardActions {
 /** The keyboard: the big hold-to-talk button, or the letter keys below a slim one. */
 @SuppressLint("ViewConstructor")
 class KeyboardFace(context: Context, private val actions: KeyboardActions) : FrameLayout(context) {
+    var onScreenOff: () -> Unit = {}
+
+    override fun onScreenStateChanged(state: Int) {
+        super.onScreenStateChanged(state)
+        if (state == SCREEN_STATE_OFF) onScreenOff()
+    }
+
     data class Look(
         val talk: Talk.State = Talk.State(),
         val lang: Lang = Lang.AUTO,

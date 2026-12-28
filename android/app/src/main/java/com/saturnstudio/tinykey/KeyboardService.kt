@@ -15,7 +15,10 @@ import android.view.inputmethod.InputMethodManager
 import com.saturnstudio.tinykey.KeyboardFace.Companion.isNight
 import java.text.BreakIterator
 
-/** The keyboard. Records, recognizes and types; the microphone is on only while the button is held. */
+/**
+ * The keyboard. Records, recognizes and types. The microphone is on only while the button is held, unless the user wants it
+ * kept open for as long as the keyboard is there.
+ */
 class KeyboardService : InputMethodService(), KeyboardActions {
     private var face: KeyboardFace? = null
     private lateinit var talk: Talk
@@ -44,6 +47,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onDestroy() {
         talk.leave()
+        talk.hold(false)
         super.onDestroy()
     }
 
@@ -52,6 +56,8 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     override fun onCreateInputView(): View {
         val f = KeyboardFace(this, this)
         face = f
+        // The keyboard stays where it is when the screen goes off; the microphone must not.
+        f.onScreenOff = { talk.leave(); talk.hold(false) }
         // From Android 15 on the keyboard reaches behind the navigation bar.
         f.setOnApplyWindowInsetsListener { _, insets ->
             if (Build.VERSION.SDK_INT >= 35) f.bottomInset = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()).bottom
@@ -105,6 +111,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
 
     override fun onStartInputView(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInputView(attribute, restarting)
+        talk.hold(Store.keepMic)
         if (!restarting) {
             offsets = if (Store.fitKeys) Store.touchFit.offsets() else emptyMap()    // the keys only move between two appearances
             face?.open(if (attribute.inputType and InputType.TYPE_MASK_CLASS in DIGITS) KeyLayout.Page.NUMBERS else KeyLayout.Page.LETTERS)
@@ -117,6 +124,12 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         talk.leave()
         typer.finish()
         typer.takeFit()?.let { Store.touchFit = it }
+    }
+
+    /** Not when the input view finishes: that one comes and goes with every field. */
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        talk.hold(false)
     }
 
     override fun onUpdateSelection(oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int, composeStart: Int, composeEnd: Int) {
