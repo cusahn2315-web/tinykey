@@ -24,6 +24,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     private var info = EditorInfo()
     private var editor = 0                    // one per field: what was said into one never lands in another
     private var talkedInto = 0
+    private var talkedSecret = false          // that field was a secret one
     private var cursor = -1                   // as the app last reported it ...
     private var anchor = -1                   // ... and the other end of the selection
     private var letters = false
@@ -136,8 +137,10 @@ class KeyboardService : InputMethodService(), KeyboardActions {
 
     override fun press() {
         typer.finish()
+        // While the last recording is still being recognized, it keeps the field it was spoken into.
+        if (!talk.press()) return
         talkedInto = editor
-        talk.press()
+        talkedSecret = secret
         if (talk.state.phase == Talk.Phase.STARTING) feel(Talk.Feel.TICK)
     }
 
@@ -154,7 +157,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
             field.insert(if (last != null && !last.isWhitespace()) " " + item.text else item.text)
             typer.updateCapitals()
         }
-        Store.add(item, byKeyboard = here, secret = secret)
+        Store.add(item, byKeyboard = here, secret = talkedSecret || here && secret)
         refresh()
     }
 

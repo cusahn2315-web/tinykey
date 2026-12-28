@@ -35,9 +35,10 @@ class Talk(private val context: Context) {
 
     val granted get() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    fun press() {
-        if (state.phase != Phase.IDLE && state.phase != Phase.DONE) return
-        if (!granted) { flash("마이크를 허용하면 받아쓸 수 있어요"); onNoPermission(); return }
+    /** False if no new recording begins: still busy with the last one, or no microphone. */
+    fun press(): Boolean {
+        if (state.phase != Phase.IDLE && state.phase != Phase.DONE) return false
+        if (!granted) { flash("마이크를 허용하면 받아쓸 수 있어요"); onNoPermission(); return false }
         val current = ++take
         pressing = true
         samples = FloatArray(Mic.RATE * 10)
@@ -51,6 +52,7 @@ class Talk(private val context: Context) {
         main.postDelayed({
             if (take == current && pressing && heardAt == 0L) abandon("마이크가 켜지지 않았어요. 다시 눌러 주세요")
         }, 3000)
+        return true
     }
 
     fun arm(cancel: Boolean) {
