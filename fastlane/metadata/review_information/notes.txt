@@ -7,7 +7,7 @@ HOW TO TEST
 4. HOLD the large green button, say a sentence in English or Korean, and release. The text is typed into the field.
 5. Tap "가A" at the top right of the keyboard for the letter keys: Korean (two-set) and English QWERTY, switched with "한/영", plus numbers and symbols.
 6. The keyboard works the same way in any other app (hold the globe key to select tinykey).
-Please test on a physical iPhone with iOS 26 or later.
+Please test on a physical iPhone with iOS 18 or later.
 
 FULL ACCESS AND THE MICROPHONE
 Full Access is needed only because iOS gives a keyboard the microphone only with it, and to share the local history and the key fitting with the app. The microphone is on only while the button is held; the system's microphone indicator is visible during that time. The keyboard captures audio with WebKit's public getUserMedia API in a web view showing a constant, bundled page. The page loads nothing, and its content security policy forbids connections.

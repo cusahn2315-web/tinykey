@@ -29,7 +29,7 @@ final class KeyboardModel: ObservableObject {
     private var pressing = false
     private var take = 0                    // one per press; a result of an earlier take is dropped
     private var samples: [Float] = []
-    private var loudness: Float = 0
+    private var loudness = Loudness()
     private var pressedAt = Date()
     private var heardAt: Date?              // first audio of this take
     private var meter: Timer?
@@ -123,7 +123,7 @@ final class KeyboardModel: ObservableObject {
         pressing = true
         cancelArmed = false
         samples.removeAll(keepingCapacity: true)
-        loudness = 0
+        loudness = Loudness()
         heardAt = nil
         pressedAt = Date()
         phase = .starting
@@ -132,23 +132,24 @@ final class KeyboardModel: ObservableObject {
         mic.start()
         asrQueue.async { [asr, lang] in asr.prepare(lang) }
         let started = take
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             guard let self, self.take == started, self.pressing, self.heardAt == nil else { return }
-            TK.log("kbd", "no audio after 3 s")
+            TK.log("kbd", "no audio after 4 s")
             self.abandon("마이크가 켜지지 않았어요. 다시 눌러 주세요")
+            self.mic.renew()
         }
     }
 
     private func heard(_ pcm: [Float]) {
         samples.append(contentsOf: pcm)
-        loudness = TK.loudness(pcm)
+        loudness.hear(pcm)
         guard pressing else { return }              // the short tail after the release
         if heardAt == nil {
             heardAt = Date()
             phase = .listening
             haptic.impactOccurred()
             startMeter()
-            TK.log("kbd", "listening after \(ms(since: pressedAt)) ms")
+            TK.log("kbd", "listening after \(ms(since: pressedAt)) ms \(mic.opening)")
         }
         if Double(samples.count) / 16_000 >= TK.maxSeconds { pressEnded(cancelled: false) }
     }
@@ -328,9 +329,9 @@ final class KeyboardModel: ObservableObject {
         elapsed = 0
         level = 0
         meter?.invalidate()
-        let t = Timer(timeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.level = self.level * 0.4 + Double(self.loudness) * 0.6
+            self.level = self.loudness.level
             self.elapsed = Date().timeIntervalSince(self.heardAt ?? Date())
         }
         RunLoop.main.add(t, forMode: .common)

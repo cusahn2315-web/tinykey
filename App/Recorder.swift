@@ -7,13 +7,13 @@ final class Recorder {
     private var converter: AVAudioConverter?
     private let lock = NSLock()
     private var samples: [Float] = []
-    private var currentLevel: Float = 0
+    private var loudness = Loudness()
 
-    /// Loudness of the latest buffer, 0...1.
-    var level: Float { lock.lock(); defer { lock.unlock() }; return currentLevel }
+    /// How high the waveform stands, 0...1.
+    var level: Double { lock.lock(); defer { lock.unlock() }; return loudness.level }
 
     func start() throws {
-        lock.lock(); samples.removeAll(); currentLevel = 0; lock.unlock()
+        lock.lock(); samples.removeAll(); loudness = Loudness(); lock.unlock()
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothHFP, .defaultToSpeaker])
         try session.setActive(true)
@@ -52,6 +52,6 @@ final class Recorder {
         }
         guard error == nil, let ch = out.floatChannelData?[0] else { return }
         let chunk = UnsafeBufferPointer(start: ch, count: Int(out.frameLength))
-        lock.lock(); samples.append(contentsOf: chunk); currentLevel = TK.loudness(chunk); lock.unlock()
+        lock.lock(); samples.append(contentsOf: chunk); loudness.hear(chunk); lock.unlock()
     }
 }

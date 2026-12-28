@@ -202,10 +202,10 @@ final class AppModel: ObservableObject {
     private func startMeter() {
         elapsed = 0
         meter?.invalidate()
-        let t = Timer(timeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.recording else { return }
-                self.level = self.level * 0.4 + Double(self.recorder.level) * 0.6
+                self.level = self.recorder.level
                 self.elapsed = Date().timeIntervalSince(self.startedAt)
             }
         }

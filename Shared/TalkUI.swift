@@ -57,7 +57,7 @@ struct TalkButton: View {
             label("xmark", "놓으면 취소").foregroundStyle(.white)
         case .listening:
             HStack(spacing: 14) {
-                Waveform(level: level, bars: 22, height: compact ? 26 : 46, barWidth: 3.5, color: .white)
+                Waveform(level: level, bars: compact ? 24 : 26, height: compact ? 34 : 84, barWidth: compact ? 3.5 : 4.5, color: .white)
                 Text(Self.clock(elapsed))
                     .font(.system(size: 17, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)

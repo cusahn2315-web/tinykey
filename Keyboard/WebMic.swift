@@ -8,26 +8,47 @@ import WebKit
 final class WebMic: NSObject {
     var onAudio: (([Float]) -> Void)?
     var onEnded: ((String) -> Void)?       // ended by itself (interruption, failure): never after stop()
+    private(set) var opening = ""          // how the last start went: milliseconds until each step was done
 
     private var isReady = false
     private var isCapturing = false
-    private let webView: WKWebView
+    private var webView: WKWebView
     private var heartbeat: Timer?
     private static let origin = URL(string: "https://tinykey.invalid/")!   // a secure origin that never resolves
 
     override init() {
+        webView = Self.makeWebView()
+        super.init()
+        adopt()
+    }
+
+    private static func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.websiteDataStore = .nonPersistent()
-        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
-        super.init()
-        configuration.userContentController.add(WeakHandler(self), name: "mic")
+        return WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
+    }
+
+    private func adopt() {
+        webView.configuration.userContentController.add(WeakHandler(self), name: "mic")
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.alpha = 0.01                       // hidden or detached web views are throttled
         webView.isUserInteractionEnabled = false
         webView.accessibilityElementsHidden = true
+    }
+
+    /// Starts over with another page, after one that did not answer.
+    func renew() {
+        stop()
+        let view = webView.superview
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView.removeFromSuperview()
+        isReady = false
+        webView = Self.makeWebView()
+        adopt()
+        if let view { attach(to: view) }
     }
 
     /// The page must be in the keyboard's window to capture. Loading it does not touch the microphone.
@@ -77,6 +98,7 @@ final class WebMic: NSObject {
             if isCapturing { open() }
         case "audio":
             guard isCapturing, let b64 = m["data"] as? String, let data = Data(base64Encoded: b64) else { return }
+            if let at = m["at"] as? String { opening = at }
             onAudio?(data.withUnsafeBytes { $0.bindMemory(to: Int16.self).map { Float($0) / 32768 } })
         case "ended": ended(m["reason"] as? String ?? "unknown")
         default: break
@@ -92,45 +114,96 @@ final class WebMic: NSObject {
     window.beat = () => { last = performance.now(); };
     window.stop = () => halt();
     window.start = async () => {
-      let done = false, stream, context, source, node, sink, watchdog;
+      let done = false, asking = false, stream, context, source, node, sink, watchdog, retry;
+      const began = performance.now(), at = {};
+      const mark = k => { at[k] ??= Math.round(performance.now() - began); };
+      const drop = () => {
+        if (node) { node.onaudioprocess = null; node.disconnect(); }
+        source?.disconnect(); sink?.disconnect();
+        const old = context;
+        if (old) old.onstatechange = null;
+        source = node = sink = context = undefined;
+        return old?.close().catch(() => {});
+      };
       const close = () => {
         if (done) return;
         done = true;
-        clearInterval(watchdog);
-        if (node) { node.onaudioprocess = null; node.disconnect(); }
-        source?.disconnect(); sink?.disconnect();
-        stream?.getTracks().forEach(t => t.stop());
-        context?.close().catch(() => {});
+        clearInterval(watchdog); clearTimeout(retry);
+        if (stream || !asking) shut();         // still opening: once it is open
+      };
+      // The path first, then the microphone: the other way round (or both at once) the next getUserMedia hangs on
+      // iOS 18. It takes a millisecond; whatever happens to the path, the microphone goes off.
+      const shut = () => {
+        const off = () => stream?.getTracks().forEach(t => t.stop());
+        Promise.race([drop(), new Promise(r => setTimeout(r, 100))]).then(off, off);
       };
       const fail = reason => { if (!done) { close(); post({ type: 'ended', reason }); } };
       halt = close;
       last = performance.now();
       watchdog = setInterval(() => { if (performance.now() - last > 3000) fail('heartbeat'); }, 500);
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
-        if (done) { stream.getTracks().forEach(t => t.stop()); return; }
-        stream.getAudioTracks()[0].onended = () => fail('track ended');
+
+      let pos = 0, sum = 0, n = 0, out = [], heard = false, connected = 0;
+      const hear = e => {
+        const x = e.inputBuffer.getChannelData(0), step = e.inputBuffer.sampleRate / 16000;
+        // The first buffers can be empty: the microphone is not really open yet. (A muted one stays empty.)
+        if (!heard && !x.some(v => v !== 0) && performance.now() - connected < 300) return;
+        const first = !heard;
+        heard = true;
+        mark('sound');
+        for (const v of x) {
+          sum += v; n++; pos++;
+          if (pos >= step) { pos -= step; out.push(Math.max(-1, Math.min(1, sum / n)) * 32767); sum = 0; n = 0; }
+        }
+        if (!first && out.length < 320) return;            // 20 ms at a time
+        const bytes = new Uint8Array(new Int16Array(out).buffer);
+        out = [];
+        post({ type: 'audio', data: btoa(String.fromCharCode(...bytes)), ...(first && { at: JSON.stringify(at) }) });
+      };
+      // The way from the microphone to `hear`. Resolves when it runs.
+      const build = async () => {
         context = new AudioContext({ latencyHint: 'interactive' });
-        await context.resume();
-        if (done) { context.close().catch(() => {}); return; }
-        node = context.createScriptProcessor(1024, 1, 1);
+        node = context.createScriptProcessor(512, 1, 1);
         sink = context.createGain(); sink.gain.value = 0;
         node.connect(sink); sink.connect(context.destination);
+        await context.resume();
+        mark('path');
+      };
+      const connect = () => {
+        connected = performance.now();
+        node.onaudioprocess = hear;
         source = context.createMediaStreamSource(stream); source.connect(node);
-        context.onstatechange = () => { if (context.state !== 'running') fail('context ' + context.state); };
-        const step = context.sampleRate / 16000;
-        let pos = 0, sum = 0, n = 0;
-        node.onaudioprocess = e => {
-          const x = e.inputBuffer.getChannelData(0), out = new Int16Array(Math.ceil(x.length / step) + 1);
-          let w = 0;
-          for (const v of x) {
-            sum += v; n++; pos++;
-            if (pos >= step) { pos -= step; out[w++] = Math.max(-1, Math.min(1, sum / n)) * 32767; sum = 0; n = 0; }
-          }
-          if (w) post({ type: 'audio', data: btoa(String.fromCharCode(...new Uint8Array(out.buffer, 0, w * 2))) });
-        };
-      } catch (e) { fail(e.name + ': ' + e.message); }
+        const current = context;
+        current.onstatechange = () => { if (current.state !== 'running') fail('context ' + current.state); };
+      };
+      const rebuild = async () => {
+        drop();
+        mark('rebuilt');
+        await build();
+        if (!done) connect();
+      };
+      try {
+        // Both at once: the button is held down meanwhile, and nobody wants to wait for one after the other.
+        asking = true;
+        const asked = navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+        const built = build().catch(() => {});
+        stream = await asked;
+        mark('mic');
+        if (done) { shut(); return; }
+        stream.getAudioTracks()[0].onended = () => fail('track ended');
+        // Opening the microphone changes the phone's audio setup, which the path may not survive: then make it anew.
+        await Promise.race([built, new Promise(r => setTimeout(r, 100))]);
+        if (done) return;
+        if (context?.state === 'running') {
+          connect();
+          retry = setTimeout(() => { if (!done && !heard) rebuild().catch(e => fail(e.name + ': ' + e.message)); }, 400);
+        } else {
+          await rebuild();
+        }
+      } catch (e) {
+        asking = false;
+        if (done) shut(); else fail(e.name + ': ' + e.message);
+      }
     };
     post({ type: 'ready' });
     </script></body></html>

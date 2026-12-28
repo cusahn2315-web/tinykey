@@ -84,11 +84,11 @@ enum TK {
         }
     }
 
-    /// Loudness of a piece of audio for the waveform: -50 dBFS ... -10 dBFS -> 0 ... 1.
-    static func loudness(_ pcm: some Collection<Float>) -> Float {
-        guard !pcm.isEmpty else { return 0 }
+    /// Loudness of a piece of audio in dBFS (RMS).
+    static func decibels(_ pcm: some Collection<Float>) -> Double {
+        guard !pcm.isEmpty else { return -120 }
         let rms = (pcm.reduce(0) { $0 + $1 * $1 } / Float(pcm.count)).squareRoot()
-        return min(1, max(0, (20 * log10(max(rms, 1e-6)) + 50) / 40))
+        return Double(20 * log10(max(rms, 1e-6)))
     }
 
     /// Small rolling log, never with recognized text (`devicectl device copy from ... --source Library/tinykey/log.txt`).
@@ -107,6 +107,22 @@ enum TK {
         if h.offsetInFile > limit { h.truncateFile(atOffset: 0) }
         h.write(data)
         try? h.close()
+    }
+}
+
+/// Audio -> how high the waveform stands (0...1). It is there to show "I hear you", so it exaggerates: it measures
+/// against the loudest this voice has been, which makes a quiet speaker fill the button as much as a loud one.
+struct Loudness {
+    private(set) var level = 0.0
+    private var top = -34.0                 // the loudest so far, dBFS; ordinary speech at arm's length to begin with
+    private static let range = 24.0         // from there down to nothing: pauses between words fall flat
+
+    /// A new piece of audio. Jumps up at once and sinks slowly, so that every syllable shows.
+    mutating func hear(_ pcm: some Collection<Float>) {
+        let db = TK.decibels(pcm)
+        top = max(-34, max(db, top - 0.02))
+        let now = pow(min(1, max(0, (db - top + Self.range) / Self.range)), 0.75)
+        level = now > level ? level * 0.15 + now * 0.85 : level * 0.8 + now * 0.2
     }
 }
 

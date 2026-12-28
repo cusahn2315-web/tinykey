@@ -29,9 +29,12 @@ struct Waveform: View {
             HStack(alignment: .center, spacing: barWidth) {
                 ForEach(0..<bars, id: \.self) { i in
                     let x = Double(i) / Double(max(1, bars - 1))
-                    let envelope = 0.25 + 0.75 * sin(x * .pi)
-                    let wobble = 0.55 + 0.45 * sin(t * 5.2 + Double(i) * 0.7) * sin(t * 2.3 + Double(i) * 0.31)
-                    let amp = level.map { 0.12 + 0.88 * $0 } ?? 0.42
+                    // A live level reaches out to the last bars and moves faster than the idle breathing.
+                    let envelope = level == nil ? 0.25 + 0.75 * sin(x * .pi) : 0.5 + 0.5 * sin(x * .pi)
+                    let wobble = level == nil
+                        ? 0.55 + 0.45 * sin(t * 5.2 + Double(i) * 0.7) * sin(t * 2.3 + Double(i) * 0.31)
+                        : 0.68 + 0.32 * sin(t * 11 + Double(i) * 1.9) * sin(t * 4.7 + Double(i) * 0.83)
+                    let amp = level.map { 0.08 + 0.92 * $0 } ?? 0.42
                     Capsule()
                         .fill(color)
                         .frame(width: barWidth, height: max(barWidth, height * amp * envelope * wobble))
