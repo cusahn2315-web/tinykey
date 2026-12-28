@@ -2,6 +2,11 @@
 
 말로 쓰고, 손에 맞춰 치는 키보드. iPhone(iOS 18 이상)과 안드로이드(9 이상, arm64)에서 씁니다.
 
+<p>
+  <a href="https://testflight.apple.com/join/VsRWQfsf"><img src="docs/badges/testflight.png" alt="TestFlight에서 iPhone 베타 다운로드" height="80"></a>
+  <a href="https://play.google.com/store/apps/details?id=com.saturnstudio.tinykey"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/ko_badge_web_generic.png" alt="Google Play에서 다운로드" height="80"></a>
+</p>
+
 1. **구독 없는 받아쓰기.** 녹음도 인식도 전부 휴대폰 안에서 합니다.
 2. **손에 맞춰지는 자판.** 엄지가 실제로 닿는 자리를 배워 키 모양을 바꿉니다.
 
@@ -75,3 +80,5 @@ cd android && ./gradlew :app:installDebug
 ## 라이선스
 
 GPL-3.0-or-later (`LICENSE`). tinyasr와 그 모델도 같은 라이선스입니다. 함께 쓴 오픈소스는 `NOTICES.txt`(iPhone)와 `android/NOTICES.txt`에 있습니다.
+
+Google Play 및 Google Play 로고는 Google LLC의 상표입니다. TestFlight는 Apple Inc.의 상표입니다.
