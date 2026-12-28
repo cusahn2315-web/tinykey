@@ -1,0 +1,21 @@
+tinykey is a keyboard with (1) push-to-talk dictation on the device and (2) letter keys that adapt to the user's thumbs. It is free, without in-app purchases. No account or sign-in is needed. The interface is in Korean; it recognizes Korean and English speech.
+
+HOW TO TEST
+1. Open tinykey and tap "시작하기" (Start), then "마이크 허용" (Allow microphone).
+2. Continue to the keyboard step, tap "설정 열기" (Open Settings) > "키보드" (Keyboards), and turn on "tinykey" and "Allow Full Access".
+3. Return to the app. It moves on to a practice page where the tinykey keyboard appears.
+4. HOLD the large green button, say a sentence in English or Korean, and release. The text is typed into the field.
+5. Tap "가A" at the top right of the keyboard for the letter keys: Korean (two-set) and English QWERTY, switched with "한/영", plus numbers and symbols.
+6. The keyboard works the same way in any other app (hold the globe key to select tinykey).
+Please test on a physical iPhone with iOS 26 or later.
+
+FULL ACCESS AND THE MICROPHONE
+Full Access is needed only because iOS gives a keyboard the microphone only with it, and to share the local history and the key fitting with the app. The microphone is on only while the button is held; the system's microphone indicator is visible during that time. The keyboard captures audio with WebKit's public getUserMedia API in a web view showing a constant, bundled page. The page loads nothing, and its content security policy forbids connections.
+Without Full Access the keyboard is a complete Korean and English keyboard with letters, numbers and symbols; only dictation is unavailable.
+
+PRIVACY
+The letter keys adapt to where the user's thumbs land. Only an average position and a count per key are stored, on the device; typed text is never stored.
+Speech recognition runs entirely on the device with a bundled model. The app has no servers, no networking code, no analytics and no ads, and collects no data. Audio is held in memory only and discarded after recognition. The keyboard never opens other apps.
+
+SOURCE CODE
+The app is open source under GPL-3.0-or-later, as is the bundled recognition engine (tinyasr).

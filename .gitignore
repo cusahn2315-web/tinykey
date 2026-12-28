@@ -1,0 +1,9 @@
+*.xcodeproj
+build/
+DerivedData/
+Vendor/tinyasr/**/*.a
+Models/*.tzf
+Models/*.onnx
+Models/*.bin
+.DS_Store
+Local.xcconfig
