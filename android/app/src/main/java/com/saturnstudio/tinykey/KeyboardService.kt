@@ -32,6 +32,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     private var anchor = -1                   // ... and the other end of the selection
     private var letters = false
     private var secret = false                // a password, or a field that asks not to be remembered
+    private var wide = false                  // which of the two fits is in use
     private var offsets = emptyMap<Char, Pt>()
 
     override fun onCreate() {
@@ -104,7 +105,9 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         typer.learning = Store.fitKeys && !secret
         typer.capitals = attribute.inputType and (InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT) != 0
             && kind == InputType.TYPE_CLASS_TEXT && !latin
-        typer.fit = Store.touchFit
+        saveFit()                                // folded or unfolded in the middle of a field
+        wide = resources.configuration.wide
+        typer.fit = Store.touchFit(wide)
         typer.reset()
         letters = Store.letters || password || kind in DIGITS
     }
@@ -113,7 +116,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         super.onStartInputView(attribute, restarting)
         talk.hold(Store.keepMic)
         if (!restarting) {
-            offsets = if (Store.fitKeys) Store.touchFit.offsets() else emptyMap()    // the keys only move between two appearances
+            offsets = if (Store.fitKeys) Store.touchFit(wide).offsets() else emptyMap()    // the keys only move between two appearances
             face?.open(if (attribute.inputType and InputType.TYPE_MASK_CLASS in DIGITS) KeyLayout.Page.NUMBERS else KeyLayout.Page.LETTERS)
         }
         refresh()
@@ -123,8 +126,10 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         super.onFinishInputView(finishingInput)
         talk.leave()
         typer.finish()
-        typer.takeFit()?.let { Store.touchFit = it }
+        saveFit()
     }
+
+    private fun saveFit() { typer.takeFit()?.let { Store.setTouchFit(wide, it) } }
 
     /** Not when the input view finishes: that one comes and goes with every field. */
     override fun onWindowHidden() {

@@ -307,7 +307,9 @@ private fun Settings(app: AppState, practice: () -> Unit, back: () -> Unit) {
         Section("글자 자판", "다시 맞출 때마다 다른 문장이 나와요. 평소에 칠 때도 조금씩 배워요. 키마다 누른 자리의 평균만 이 휴대폰에 저장하고, 무엇을 썼는지는 저장하지 않아요.") {
             Toggle("키를 내 손에 맞추기", Store.fitKeys) { Store.fitKeys = it }
             Item("손에 다시 맞추기", color = Mint, onClick = practice)
-            Item("원래 모양으로 되돌리기", color = Danger, enabled = Store.touchFit.taps > 0) { Store.touchFit = TouchFit() }
+            Item("원래 모양으로 되돌리기", color = Danger, enabled = listOf(false, true).any { Store.touchFit(it).taps > 0 }) {
+                listOf(false, true).forEach { Store.setTouchFit(it, TouchFit()) }
+            }
         }
         Section("키보드") {
             Item("키보드 목록 열기", color = Mint, onClick = app::openKeyboardSettings)

@@ -1,5 +1,6 @@
 package com.saturnstudio.tinykey
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.view.View
 
@@ -23,6 +24,12 @@ class Palette private constructor(val board: Int, val key: Int, val special: Int
 }
 
 fun Int.alpha(a: Double) = Color.argb((255 * a).toInt(), Color.red(this), Color.green(this), Color.blue(this))
+
+/** An unfolded phone or a tablet. The thumbs reach differently there: these keys have a fit of their own. */
+val Configuration.wide get() = screenWidthDp >= 500
+
+/** A phone on its side, held differently again: plain keys, nothing to learn, and less height. */
+val Configuration.phoneSideways get() = wide && orientation == Configuration.ORIENTATION_LANDSCAPE && smallestScreenWidthDp < 600
 
 val View.density get() = resources.displayMetrics.density
 fun View.dp(v: Number) = (v.toFloat() * density)

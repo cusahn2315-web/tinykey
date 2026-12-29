@@ -44,6 +44,9 @@ class LetterBoard(context: Context) : View(context) {
     var look = Look()
         set(v) { if (field != v) { field = v; relayout() } }
 
+    /** The keys stay as they are, and nobody hears where in a key the finger landed. */
+    var plain = false
+
     private class Press(val finger: Int, var key: Key, val start: Pt, var x: Double, var slid: Boolean = false)
 
     private val presses = mutableListOf<Press>()
@@ -95,14 +98,11 @@ class LetterBoard(context: Context) : View(context) {
 
     private fun relayout() {
         if (width == 0 || height == 0) return
-        layout = KeyLayout(look.page, width / density.toDouble(), height / density.toDouble(), look.globe, if (fitting) offsets else emptyMap())
+        layout = KeyLayout(look.page, width / density.toDouble(), height / density.toDouble(), look.globe, if (plain) emptyMap() else offsets)
         faces = layout.rows.flatten().associate { it.key to rounded(it.corners, 8.5) }
         spoken.invalidateRoot()
         invalidate()
     }
-
-    /** Sideways the hands hold the phone differently: plain keys, and nothing to learn. */
-    private val fitting get() = width / density < 500
 
     // touches
 
@@ -175,7 +175,7 @@ class LetterBoard(context: Context) : View(context) {
 
     private fun send(press: Press) {
         val cell = layout.cell(press.key) ?: return
-        onKey(press.key, if (press.slid || !fitting) null else layout.distance(press.start, cell))
+        onKey(press.key, if (press.slid || plain) null else layout.distance(press.start, cell))
     }
 
     private fun repeatDelete(delay: Long): Unit = after(delay) {

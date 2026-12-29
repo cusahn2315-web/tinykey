@@ -8,6 +8,7 @@ import android.util.AtomicFile
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONArray
@@ -50,7 +51,7 @@ object Store {
     private var langState by mutableStateOf(Lang.AUTO)
     private var saveHistoryState by mutableStateOf(true)
     private var fitKeysState by mutableStateOf(true)
-    private var touchFitState by mutableStateOf(TouchFit())
+    private val fits = mutableStateMapOf<Boolean, TouchFit>()          // by the width of the keys: wide or not
 
     var history by mutableStateOf(listOf<Dictation>())
         private set
@@ -68,7 +69,7 @@ object Store {
         langState = Lang.entries.firstOrNull { it.code == prefs.getString("lang", null) } ?: Lang.AUTO
         saveHistoryState = prefs.getBoolean("saveHistory", true)
         fitKeysState = prefs.getBoolean("fitKeys", true)
-        touchFitState = readFit()
+        for (wide in listOf(false, true)) fits[wide] = readFit(wide)
         history = readHistory()
     }
 
@@ -128,17 +129,19 @@ object Store {
 
     // where the thumbs land
 
-    var touchFit: TouchFit
-        get() = touchFitState
-        set(v) {
-            touchFitState = v
-            val json = JSONObject()
-            v.spots.forEach { (key, s) -> json.put(key.toString(), JSONArray(listOf(s.x, s.y, s.n))) }
-            prefs.edit().putString("touchFit", json.toString()).apply()
-        }
+    fun touchFit(wide: Boolean) = fits[wide] ?: TouchFit()
 
-    private fun readFit(): TouchFit = runCatching {
-        val json = JSONObject(prefs.getString("touchFit", null) ?: return TouchFit())
+    fun setTouchFit(wide: Boolean, fit: TouchFit) {
+        fits[wide] = fit
+        val json = JSONObject()
+        fit.spots.forEach { (key, s) -> json.put(key.toString(), JSONArray(listOf(s.x, s.y, s.n))) }
+        prefs.edit().putString(fitName(wide), json.toString()).apply()
+    }
+
+    private fun fitName(wide: Boolean) = if (wide) "touchFitWide" else "touchFit"
+
+    private fun readFit(wide: Boolean): TouchFit = runCatching {
+        val json = JSONObject(prefs.getString(fitName(wide), null) ?: return TouchFit())
         TouchFit(json.keys().asSequence().associate { key ->
             val a = json.getJSONArray(key)
             key[0] to TouchFit.Spot(a.getDouble(0), a.getDouble(1), a.getDouble(2))

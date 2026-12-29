@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -51,20 +53,21 @@ fun FitPractice(onboarding: Boolean = false, leave: () -> Unit) {
     var lines by remember { mutableStateOf(if (onboarding) PracticeText.first else PracticeText.next()) }
     var line by remember { mutableIntStateOf(0) }
     var done by remember { mutableIntStateOf(0) }              // keys typed in this line
-    var fit by remember { mutableStateOf(TouchFit()) }
+    val wide = LocalConfiguration.current.wide
+    val fits = remember { mutableStateMapOf<Boolean, TouchFit>() }      // two, if the phone is folded on the way
     var finished by remember { mutableStateOf(false) }
     val current = lines[line]
 
     fun feel(kind: Int) = view.performHapticFeedback(kind)
     fun tapped(key: Char, at: Pt) {
-        fit = fit.with(key, at, 2.0)
+        fits[wide] = (fits[wide] ?: TouchFit()).with(key, at, 2.0)
         feel(HapticFeedbackConstants.KEYBOARD_TAP)
         if (done + 1 < current.keys.size) { done += 1; return }
         if (line + 1 < lines.size) { line += 1; done = 0; return }
         finished = true
         Store.fitOffered = true
         Store.fitKeys = true
-        Store.touchFit = fit
+        fits.forEach { (wide, fit) -> Store.setTouchFit(wide, fit) }
     }
 
     if (!onboarding) BackHandler(onBack = leave)
@@ -86,7 +89,7 @@ fun FitPractice(onboarding: Boolean = false, leave: () -> Unit) {
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), Alignment.Center) {
                 AnimatedContent(finished, label = "result") { f ->
-                    if (f) Result(onboarding, fit, again = { lines = PracticeText.next(); line = 0; done = 0; finished = false }, leave)
+                    if (f) Result(onboarding, wide, fits.values.sumOf { it.taps }, again = { lines = PracticeText.next(); line = 0; done = 0; finished = false }, leave)
                     else Prompt(onboarding && line == 0 && done == 0, current, current.keys[done].char)
                 }
             }
@@ -94,7 +97,7 @@ fun FitPractice(onboarding: Boolean = false, leave: () -> Unit) {
             Box(Modifier.fillMaxWidth().background(Color(0xFF2B2B2B)).navigationBarsPadding().padding(top = 8.dp, bottom = 2.dp)) {
                 AndroidView(factory = { LetterBoard(it) }, modifier = Modifier.fillMaxWidth().height(212.dp)) { board ->
                     board.look = LetterBoard.Look(hangul = current.hangul, target = if (finished) null else current.keys[done].key)
-                    board.fit(if (finished) fit.offsets() else emptyMap())
+                    board.fit(if (finished) Store.touchFit(wide).offsets() else emptyMap())
                     board.onKey = { key, at ->
                         if (!finished) { if (key is Key.Char && at != null) tapped(key.c, at) else feel(HapticFeedbackConstants.VIRTUAL_KEY) }
                     }
@@ -123,12 +126,13 @@ private fun Prompt(first: Boolean, line: PracticeText.Line, at: Int) =
     }
 
 @Composable
-private fun Result(onboarding: Boolean, fit: TouchFit, again: () -> Unit, leave: () -> Unit) =
+private fun Result(onboarding: Boolean, wide: Boolean, taps: Int, again: () -> Unit, leave: () -> Unit) =
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Glyph(R.drawable.ic_check_circle, 48, tint = Mint)
         T("키를 손에 맞췄어요", 28, weight = FontWeight.Bold)
         T(if (onboarding) "키보드 오른쪽 위의 ‘가A’를 누르면 이 자판이 나와요. 쓰면서도 조금씩 더 맞춰 가요."
-          else "${fit.taps / 2}번 누른 자리를 배웠어요. 한글과 영어에 똑같이 적용되고, 쓰면서도 조금씩 더 맞춰 가요.", 15, color = Dim, align = TextAlign.Center)
+          else "${taps / 2}번 누른 자리를 배웠어요. 한글과 영어에 똑같이 적용되고, 쓰면서도 조금씩 더 맞춰 가요.", 15, color = Dim, align = TextAlign.Center)
+        if (wide) T("좁은 화면의 키는 따로 배워요.", 15, color = Dim, align = TextAlign.Center)
         Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp)) {
             SignalButton("더 맞추기", Modifier.weight(1f), filled = false, onClick = again)
             SignalButton(if (onboarding) "다음" else "완료", Modifier.weight(1f), onClick = leave)

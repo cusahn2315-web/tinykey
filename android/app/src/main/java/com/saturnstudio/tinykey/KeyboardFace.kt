@@ -37,6 +37,12 @@ interface KeyboardActions {
 class KeyboardFace(context: Context, private val actions: KeyboardActions) : FrameLayout(context) {
     var onScreenOff: () -> Unit = {}
 
+    /** After a fold, a turn or a new theme the system makes a new face, but tells it about the navigation bar only when asked. */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestApplyInsets()
+    }
+
     override fun onScreenStateChanged(state: Int) {
         super.onScreenStateChanged(state)
         if (state == SCREEN_STATE_OFF) onScreenOff()
@@ -108,6 +114,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         }
         b.onCursor = { actions.moveCursor(it) }
         b.onGlobeHeld = { actions.chooseKeyboard() }
+        b.plain = context.resources.configuration.phoneSideways
     }
     private val lettersFace = column(4) {
         setPadding(0, px(6), 0, px(2))
@@ -132,7 +139,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val sideways = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val sideways = resources.configuration.phoneSideways
         val h = if (look?.letters != true) (if (sideways) 190 else 226) else if (sideways) 208 else 264
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(dp(h).toInt() + headroom + bottomInset, MeasureSpec.EXACTLY))
     }
