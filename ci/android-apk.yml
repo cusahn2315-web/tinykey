@@ -43,8 +43,17 @@ jobs:
 
       - name: tinyasr 라이브러리 빌드 + 모델 풀기
         run: |
-          git clone --depth 1 https://github.com/dkaraush/tinyasr.git "$RUNNER_TEMP/tinyasr"
-          TINYASR_SRC="$RUNNER_TEMP/tinyasr" sh scripts/build_tinyasr_android.sh
+          # 모델 전체(1GB+)를 받지 않고 소스와 이 앱이 쓰는 모델 4개만 받는다.
+          TINYASR_SRC="$RUNNER_TEMP/tinyasr"
+          git clone --depth 1 --filter=blob:none --no-checkout https://github.com/dkaraush/tinyasr.git "$TINYASR_SRC"
+          git -C "$TINYASR_SRC" sparse-checkout init --cone
+          git -C "$TINYASR_SRC" sparse-checkout set src include
+          git -C "$TINYASR_SRC" checkout
+          mkdir -p "$TINYASR_SRC/models"
+          for f in ko.tzf.gz en-es-it-pt.tzf.gz silero_vad.onnx.gz tinylid.bin.gz; do
+            curl -fsSL --retry 3 -o "$TINYASR_SRC/models/$f" "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/$f"
+          done
+          TINYASR_SRC="$TINYASR_SRC" sh scripts/build_tinyasr_android.sh
           ls -la Vendor/tinyasr/android/arm64-v8a Models
 
       - name: Gradle 권한
