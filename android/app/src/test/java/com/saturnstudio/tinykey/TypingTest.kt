@@ -148,23 +148,50 @@ class KeyLayoutTest {
     @Test fun wildTapsAreIgnored() = assertEquals(0, TouchFit().with('a', Pt(1.5, 0.0)).taps)
 
     @Test fun cheonjiinBoardCoversEveryPoint() {
-        val layout = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 248.0, emptyMap(), cheonjiin = true)
-        assertEquals(5, layout.rows.size)
+        val layout = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 278.0, emptyMap(), cheonjiin = true)
+        assertEquals(4, layout.rows.size)
+        assertEquals(listOf(4, 4, 4, 5), layout.rows.map { it.size })
+        assertEquals(17, layout.rows.sumOf { it.size })
         for (cell in layout.rows.flatten()) assertEquals(cell.key, layout.cell(cell.middle).key)
-        for (x in -5..395 step 5) for (y in -5..255 step 5) layout.cell(Pt(x.toDouble(), y.toDouble()))
-        val keys = layout.rows.flatten().map { it.key }.toSet()
-        assertEquals(15, layout.rows.sumOf { it.size })
-        assertTrue(keys.containsAll(listOf(Key.Vowel(Cheonjiin.Stroke.I), Key.Vowel(Cheonjiin.Stroke.DOT), Key.Vowel(Cheonjiin.Stroke.EU))))
-        for (c in Cheonjiin.Consonant.entries) assertTrue(keys.contains(Key.Consonant(c)))
-        assertTrue(keys.containsAll(listOf(Key.Hangul, Key.Delete, Key.Space, Key.Enter, Key.Page(KeyLayout.Page.NUMBERS))))
+        for (x in -5..395 step 5) for (y in -5..285 step 5) layout.cell(Pt(x.toDouble(), y.toDouble()))
+        assertEquals(listOf(Key.Vowel(Cheonjiin.Stroke.I), Key.Vowel(Cheonjiin.Stroke.DOT), Key.Vowel(Cheonjiin.Stroke.EU), Key.Delete), layout.rows[0].map { it.key })
+        assertEquals(listOf(Key.Consonant(Cheonjiin.Consonant.G), Key.Consonant(Cheonjiin.Consonant.N), Key.Consonant(Cheonjiin.Consonant.D), Key.Enter), layout.rows[1].map { it.key })
+        assertEquals(listOf(Key.Consonant(Cheonjiin.Consonant.B), Key.Consonant(Cheonjiin.Consonant.S), Key.Consonant(Cheonjiin.Consonant.J), Key.Punct), layout.rows[2].map { it.key })
+        assertEquals(listOf(Key.Page(KeyLayout.Page.NUMBERS), Key.Hangul, Key.Consonant(Cheonjiin.Consonant.O), Key.Space, Key.Hanja), layout.rows[3].map { it.key })
+    }
+
+    @Test fun cheonjiinBoardHasSamsungProportions() {
+        // Galaxy 천지인 스크린샷에서 잰 비율: 네 칸·네 줄이 같고, 여백과 틈이 고르며, 넷째 줄 첫 칸은 반반이다.
+        val w = 390.0
+        val h = 278.0
+        val layout = KeyLayout(KeyLayout.Page.LETTERS, w, h, emptyMap(), cheonjiin = true)
+        val top = layout.rows[0]
+        val widths = top.map { it.corners[1].x - it.corners[0].x }
+        assertEquals(4, widths.size)
+        assertTrue(widths.all { kotlin.math.abs(it - widths[0]) < 1e-6 })
+        val margin = top[0].corners[0].x
+        val gap = top[1].corners[0].x - top[0].corners[1].x
+        assertTrue(margin in 8.0..11.0)
+        assertTrue(gap in 6.0..10.0)
+        assertEquals(w - margin, top[3].corners[1].x, 1e-6)
+        val heights = layout.rows.map { it[0].corners[3].y - it[0].corners[0].y }
+        assertTrue(heights.all { kotlin.math.abs(it - heights[0]) < 1e-6 })
+        assertEquals((h - 3 * (layout.rows[1][0].corners[0].y - layout.rows[0][0].corners[3].y)) / 4, heights[0], 1e-6)
+        // 넷째 줄: !#1 과 한/영 이 첫 칸을 반씩 나누고 그 사이에 틈이 있다.
+        val bottom = layout.rows[3]
+        val left = bottom[0].corners[1].x - bottom[0].corners[0].x
+        val right = bottom[1].corners[1].x - bottom[1].corners[0].x
+        assertEquals(left, right, 1e-6)
+        assertEquals(gap, bottom[1].corners[0].x - bottom[0].corners[1].x, 1e-6)
+        assertEquals(widths[0], left + gap + right, 1e-6)
     }
 
     @Test fun cheonjiinBoardIsOnlyForKoreanLetters() {
         // 숫자·기호 쪽은 네 줄 쿼티 모양을 그대로 쓴다.
-        val numbers = KeyLayout(KeyLayout.Page.NUMBERS, 390.0, 248.0, emptyMap(), cheonjiin = true)
+        val numbers = KeyLayout(KeyLayout.Page.NUMBERS, 390.0, 278.0, emptyMap(), cheonjiin = true)
         assertEquals(4, numbers.rows.size)
         // 천지인이 꺼져 있으면 글자 자판도 쿼티다.
-        val qwerty = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 248.0)
+        val qwerty = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 278.0)
         assertEquals(4, qwerty.rows.size)
         assertEquals(Key.Char('q'), qwerty.rows[0][0].key)
     }

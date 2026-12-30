@@ -185,6 +185,57 @@ class CheonjiinTest {
         assertFalse(typer.composing)
     }
 
+    // `.,?!` 키
+
+    @Test fun punctuationCyclesAndCommitsTheOpenSyllable() {
+        val f = TenKeyField()
+        val t = Typer(f) { time }.apply { cheonjiin = true }
+        press("ㄱㅣㆍ", t)                 // 가 (아직 조합 중)
+        time += 100
+        t.punctuation()
+        assertEquals("가.", f.before)
+        assertFalse(t.composing)
+        time += 100
+        t.punctuation()
+        assertEquals("가,", f.before)
+        time += 100
+        t.punctuation()
+        assertEquals("가?", f.before)
+        time += 100
+        t.punctuation()
+        assertEquals("가!", f.before)
+        time += 100
+        t.punctuation()
+        assertEquals("가.", f.before)     // 다시 처음으로 돈다
+    }
+
+    @Test fun punctuationStartsOverAfterAPauseOrAnotherKey() {
+        val f = TenKeyField()
+        val t = Typer(f) { time }.apply { cheonjiin = true }
+        time += 100; t.punctuation()
+        time += 100; t.punctuation()
+        assertEquals(",", f.before)       // 두 번째 누름은 앞의 . 을 바꾼다
+        time += 1000                      // 쉼이 지나면 다시 . 부터
+        t.punctuation()
+        assertEquals(",.", f.before)
+        time += 100
+        t.consonant(Cheonjiin.Consonant.N)
+        t.stroke(Cheonjiin.Stroke.I)
+        t.stroke(Cheonjiin.Stroke.DOT)
+        t.punctuation()                   // 다른 키 다음에는 음절을 확정하고 새 .
+        assertEquals(",.나.", f.before)
+    }
+
+    @Test fun punctuationBackspaceRemovesIt() {
+        val f = TenKeyField()
+        val t = Typer(f) { time }.apply { cheonjiin = true }
+        time += 100
+        t.punctuation()
+        assertEquals(".", f.before)
+        t.backspace()
+        assertEquals("", f.before)
+    }
+
     @Test fun doesNotReactToCheonjiinKeysOutsideKorean() {
         typer.switchLanguage()
         typer.consonant(Cheonjiin.Consonant.G)

@@ -24,6 +24,23 @@ import kotlin.math.hypot
 /** A key that types a letter: a 두벌식·English letter key, or a 천지인 consonant or vowel key. */
 private val Key.isLetter: Boolean get() = this is Key.Char || this is Key.Consonant || this is Key.Vowel
 
+/** 삼성 천지인 자판의 작은 숫자(1~9, 0). 키 오른쪽 위에 보이고, 길게 누르면 그 숫자가 들어간다. */
+private val CJ_DIGITS: Map<Key, Char> = mapOf(
+    Key.Vowel(Cheonjiin.Stroke.I) to '1', Key.Vowel(Cheonjiin.Stroke.DOT) to '2', Key.Vowel(Cheonjiin.Stroke.EU) to '3',
+    Key.Consonant(Cheonjiin.Consonant.G) to '4', Key.Consonant(Cheonjiin.Consonant.N) to '5', Key.Consonant(Cheonjiin.Consonant.D) to '6',
+    Key.Consonant(Cheonjiin.Consonant.B) to '7', Key.Consonant(Cheonjiin.Consonant.S) to '8', Key.Consonant(Cheonjiin.Consonant.J) to '9',
+    Key.Consonant(Cheonjiin.Consonant.O) to '0',
+)
+private val Key.cjDigit: Char? get() = CJ_DIGITS[this]
+
+// 삼성 키보드(One UI) 천지인 자판의 어두운 색: 검은 바탕, 글자 키는 밝은 회색, 기능 키는 짙은 회색.
+private const val CJ_KEY = 0xFF3A3A3C.toInt()
+private const val CJ_KEY_DOWN = 0xFF5C5C60.toInt()
+private const val CJ_SPECIAL = 0xFF171719.toInt()
+private const val CJ_SPECIAL_DOWN = 0xFF333337.toInt()
+private const val CJ_DIGIT = 0xFF9C9CA0.toInt()
+const val CJ_BOARD = 0xFF000000.toInt()
+
 /**
  * Draws all letter keys and follows every finger, so that two thumbs can overlap. A letter counts when the finger lifts
  * or the next one lands; until then it can slide to another key. Everything is measured in dp.
@@ -51,7 +68,13 @@ class LetterBoard(context: Context) : View(context) {
     /** The keys stay as they are, and nobody hears where in a key the finger landed. */
     var plain = false
 
-    private class Press(val finger: Int, var key: Key, val start: Pt, var x: Double, var slid: Boolean = false)
+    private class Press(val finger: Int, var key: Key, val start: Pt, var x: Double, var slid: Boolean = false) {
+        var fired = false          // 길게 눌러 숫자가 이미 들어갔다
+        var hold: Runnable? = null
+    }
+
+    /** 지금 화면이 한글 천지인 글자 자판인지 (숫자·기호 쪽과 영문은 기존 자판). */
+    private val tenKeys get() = look.cheonjiin && look.hangul && look.page == KeyLayout.Page.LETTERS
 
     private val presses = mutableListOf<Press>()
     private var layout = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 208.0)
@@ -105,7 +128,7 @@ class LetterBoard(context: Context) : View(context) {
         val tenKeys = look.cheonjiin && look.hangul && look.page == KeyLayout.Page.LETTERS
         // 천지인 키는 손에 맞춰 옮기지 않는다: 세 칸을 꽉 채워야 손가락이 헷갈리지 않는다.
         layout = KeyLayout(look.page, width / density.toDouble(), height / density.toDouble(), if (plain || tenKeys) emptyMap() else offsets, tenKeys)
-        faces = layout.rows.flatten().associate { it.key to rounded(it.corners, 8.5) }
+        faces = layout.rows.flatten().associate { it.key to rounded(it.corners, if (tenKeys) 6.0 else 8.5) }
         spoken.invalidateRoot()
         invalidate()
     }
@@ -150,7 +173,21 @@ class LetterBoard(context: Context) : View(context) {
                 after(500) { if (presses.remove(press)) { onHangulHeld(true); invalidate() } }
             }
             is Key.Shift, is Key.Page -> onKey(cell.key, null)
-            is Key.Char, is Key.Consonant, is Key.Vowel, is Key.Enter -> {}              // when the finger lifts
+            is Key.Char, is Key.Consonant, is Key.Vowel, is Key.Enter, is Key.Punct, is Key.Hanja -> {      // when the finger lifts
+                // 천지인 키를 길게 누르면 오른쪽 위에 적힌 숫자가 들어간다.
+                val digit = if (tenKeys) cell.key.cjDigit else null
+                if (digit != null) {
+                    val hold = Runnable {
+                        if (press in presses && !press.slid) {
+                            press.fired = true
+                            onKey(Key.Char(digit), null)
+                            invalidate()
+                        }
+                    }
+                    press.hold = hold
+                    postDelayed(hold, 500)
+                }
+            }
         }
     }
 
@@ -163,15 +200,20 @@ class LetterBoard(context: Context) : View(context) {
             if (steps != 0) { cursorX = x + steps * 9; onCursor(steps) }
         } else if (press.key.isLetter && hypot(p.x - press.start.x, p.y - press.start.y) > layout.unitWidth * 0.45) {
             val key = layout.cell(p).key
-            if (key.isLetter && key != press.key) { press.key = key; press.slid = true }
+            if (key.isLetter && key != press.key) {
+                press.key = key; press.slid = true
+                press.hold?.let(::removeCallbacks); press.hold = null
+            }
         }
     }
 
     private fun up(finger: Int, p: Pt) {
         val press = presses.firstOrNull { it.finger == finger } ?: return
         presses -= press
+        press.hold?.let(::removeCallbacks); press.hold = null
         when (press.key) {
-            is Key.Char, is Key.Consonant, is Key.Vowel -> send(press)
+            is Key.Char, is Key.Consonant, is Key.Vowel -> if (!press.fired) send(press)
+            is Key.Punct, is Key.Hanja -> onKey(press.key, null)
             is Key.Space -> { if (cursorX == null) onKey(Key.Space, null); cursorX = null; timer.removeCallbacksAndMessages(null) }
             is Key.Delete, is Key.Hangul -> timer.removeCallbacksAndMessages(null)
             is Key.Enter -> {
@@ -185,7 +227,7 @@ class LetterBoard(context: Context) : View(context) {
     private fun settle() {
         val letters = presses.filter { it.key.isLetter }
         presses -= letters.toSet()
-        letters.forEach(::send)
+        letters.forEach { it.hold?.let(::removeCallbacks); send(it) }
     }
 
     private fun send(press: Press) {
@@ -203,6 +245,7 @@ class LetterBoard(context: Context) : View(context) {
     }
 
     private fun forget() {
+        presses.forEach { it.hold?.let(::removeCallbacks) }
         presses.clear()
         timer.removeCallbacksAndMessages(null)
         cursorX = null
@@ -220,12 +263,14 @@ class LetterBoard(context: Context) : View(context) {
         is Key.Vowel -> key.stroke.c.toString()
         is Key.Page -> when (key.page) {
             KeyLayout.Page.LETTERS -> if (look.hangul) "가나다" else "ABC"
-            KeyLayout.Page.NUMBERS -> "123"
+            KeyLayout.Page.NUMBERS -> if (tenKeys) "!#1" else "123"
             KeyLayout.Page.SYMBOLS -> "#+="
         }
         is Key.Hangul -> "한/영"
         is Key.Space -> if (look.hangul) "스페이스" else "space"
         is Key.Enter -> look.returnLabel
+        is Key.Punct -> ".,?!"
+        is Key.Hanja -> "한자"
         else -> null
     }
 
@@ -241,47 +286,121 @@ class LetterBoard(context: Context) : View(context) {
 
     override fun onDraw(c: Canvas) {
         val palette = Palette.of(look.dark)
+        val cj = tenKeys
+        val s = (layout.unitHeight / 62.0).toFloat()      // 화면 너비 384dp에서 천지인 줄 높이 62dp가 1
         c.save()
         c.scale(density, density)
         for (cell in layout.rows.flatten()) {
             val key = cell.key
             val down = presses.any { it.key == key }
-            var fill = palette.special
+            var fill: Int
             var ink = palette.label
-            when {
-                key is Key.Char -> { fill = palette.key; if (key.c == look.target && look.target != null) { fill = Theme.MINT; ink = Theme.INK } }
-                key is Key.Consonant || key is Key.Vowel -> fill = palette.key
-                key is Key.Space -> fill = if (down) palette.special else palette.key
-                key is Key.Shift && look.shift != Typer.Shift.OFF -> { fill = if (look.dark) Color.WHITE else palette.key; ink = Color.BLACK }
-                key is Key.Enter && look.returnLabel != null -> { fill = if (down) Theme.BLUE.alpha(0.7) else Theme.BLUE; ink = Color.WHITE }
-                down -> fill = palette.key
+            if (cj) {
+                // 삼성 천지인: 글자 키는 밝은 회색, 기능 키는 짙은 회색, 글자는 흰색. (낮 모드에서는 tinykey 색 그대로)
+                fill = when {
+                    key is Key.Consonant || key is Key.Vowel -> if (look.dark) (if (down) CJ_KEY_DOWN else CJ_KEY) else (if (down) palette.special else palette.key)
+                    key is Key.Enter && look.returnLabel != null -> if (down) Theme.BLUE.alpha(0.7) else Theme.BLUE
+                    else -> if (look.dark) (if (down) CJ_SPECIAL_DOWN else CJ_SPECIAL) else (if (down) palette.key else palette.special)
+                }
+                ink = if (look.dark) Color.WHITE else palette.label
+            } else {
+                fill = palette.special
+                when {
+                    key is Key.Char -> { fill = palette.key; if (key.c == look.target && look.target != null) { fill = Theme.MINT; ink = Theme.INK } }
+                    key is Key.Consonant || key is Key.Vowel -> fill = palette.key
+                    key is Key.Space -> fill = if (down) palette.special else palette.key
+                    key is Key.Shift && look.shift != Typer.Shift.OFF -> { fill = if (look.dark) Color.WHITE else palette.key; ink = Color.BLACK }
+                    key is Key.Enter && look.returnLabel != null -> { fill = if (down) Theme.BLUE.alpha(0.7) else Theme.BLUE; ink = Color.WHITE }
+                    down -> fill = palette.key
+                }
             }
             val face = faces[key] ?: continue
-            c.translate(0f, 1f)
-            paint.color = palette.shadow
-            c.drawPath(face, paint)
-            c.translate(0f, -1f)
+            if (!cj) {
+                c.translate(0f, 1f)
+                paint.color = palette.shadow
+                c.drawPath(face, paint)
+                c.translate(0f, -1f)
+            }
             paint.color = fill
             c.drawPath(face, paint)
             if (cursorX != null) continue                // a blank board while it moves the cursor
             val x = (cell.corners.sumOf { it.x } / 4).toFloat()
             val y = (cell.corners.sumOf { it.y } / 4).toFloat()
-            val s = title(key)
+            if (cj) { drawCheonjiin(c, cell, key, x, y, s, ink); continue }
+            val s2 = title(key)
             if (key is Key.Hangul) icon(c, R.drawable.ic_globe, cell.right.toFloat() - 10.5f, cell.top.toFloat() + 12.5f, 4.5f, ink.alpha(0.55))      // hold for the keyboards
-            if (s != null) {
+            if (s2 != null) {
                 val size = when (key) {
                     is Key.Char -> 23f
                     is Key.Consonant -> 21f
                     is Key.Vowel -> 24f
                     else -> 15f
                 }
-                write(c, s, x, y, size, ink, key is Key.Enter || key is Key.Consonant || key is Key.Vowel)
+                write(c, s2, x, y, size, ink, key is Key.Enter || key is Key.Consonant || key is Key.Vowel)
             } else {
                 icon(c, icon(key), x, y, 11.5f, ink)
             }
         }
         presses.lastOrNull()?.key?.takeIf { it.isLetter }?.let { bubble(c, it) }
         c.restore()
+    }
+
+    /** 삼성 천지인 4×4 자판의 한 칸: 숫자 힌트, 큰 모음 획, 자음 두 글자, 기호 키들. */
+    private fun drawCheonjiin(c: Canvas, cell: KeyLayout.Cell, key: Key, x: Float, y: Float, s: Float, ink: Int) {
+        val digit = key.cjDigit
+        if (digit != null) {
+            val right = cell.corners.maxOf { it.x }.toFloat()
+            val top = cell.corners.minOf { it.y }.toFloat()
+            text.textAlign = Paint.Align.RIGHT
+            text.textSize = 11.5f * s
+            text.color = if (look.dark) CJ_DIGIT else ink.alpha(0.55)
+            text.typeface = Typeface.DEFAULT
+            c.drawText(digit.toString(), right - 8f * s, top + 10f * s - (text.ascent() + text.descent()) / 2, text)
+            text.textAlign = Paint.Align.CENTER
+        }
+        when (key) {
+            is Key.Consonant -> write(c, key.key.label, x, y, 20f * s, ink, strong = true)
+            is Key.Vowel -> write(c, key.stroke.c.toString(), x, y, 28f * s, ink)
+            is Key.Punct -> write(c, ".,?!", x, y, 23f * s, ink)
+            is Key.Page -> write(c, "!#1", x, y, 22f * s, ink)
+            is Key.Hanja -> write(c, "한자", x, y, 21f * s, ink)
+            is Key.Space -> spaceGlyph(c, x, y + 1f * s, 30f * s, ink)
+            is Key.Hangul -> {
+                write(c, "한", x - 6f * s, y - 7f * s, 15f * s, ink)
+                write(c, "영", x + 6f * s, y + 8f * s, 10.5f * s, ink)
+                paint.color = ink
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.3f * s
+                paint.strokeCap = Paint.Cap.ROUND
+                c.drawLine(x + 2f * s, y - 12f * s, x - 2.5f * s, y + 12f * s, paint)
+                paint.style = Paint.Style.FILL
+            }
+            is Key.Delete -> icon(c, R.drawable.ic_backspace, x, y, 13f * s, ink)
+            is Key.Enter -> {
+                val label = look.returnLabel
+                if (label != null) write(c, label, x, y, 15f * s, ink, strong = true)
+                else icon(c, R.drawable.ic_return, x, y, 13.5f * s, ink)
+            }
+            else -> {}
+        }
+    }
+
+    /** 띄어쓰기 키의 ␣ 모양. */
+    private fun spaceGlyph(c: Canvas, x: Float, y: Float, w: Float, color: Int) {
+        val hh = w * 0.13f
+        paint.color = color
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = w * 0.065f
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        val path = Path().apply {
+            moveTo(x - w / 2, y - hh)
+            lineTo(x - w / 2, y + hh)
+            lineTo(x + w / 2, y + hh)
+            lineTo(x + w / 2, y - hh)
+        }
+        c.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
     }
 
     private fun icon(c: Canvas, id: Int, x: Float, y: Float, half: Float, color: Int) {
@@ -349,26 +468,33 @@ class LetterBoard(context: Context) : View(context) {
 
         override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
             val cell = cells.getOrNull(id)
+            val digit = cell?.key?.takeIf { tenKeys }?.cjDigit
             node.contentDescription = when (val key = cell?.key) {
                 null -> ""
                 is Key.Shift -> "시프트"
                 is Key.Delete -> "지우기"
                 is Key.Hangul -> "한영 전환"
                 is Key.Enter -> look.returnLabel ?: "줄바꿈"
-                else -> title(key)
+                else -> title(key) + (if (digit != null) " (길게 눌러 $digit)" else "")
             }
             node.isTextEntryKey = true
             node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
             if (cell?.key == Key.Hangul) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, "키보드 목록"))
+            if (digit != null) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, "숫자 $digit"))
             @Suppress("DEPRECATION")
             node.setBoundsInParent(if (cell == null) Rect(0, 0, 1, 1)
                 else Rect(dp(cell.left).toInt(), dp(cell.top).toInt(), dp(cell.right).toInt(), dp(cell.bottom).toInt()))
         }
 
         override fun onPerformActionForVirtualView(id: Int, action: Int, arguments: Bundle?): Boolean {
-            if (action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK && cells.getOrNull(id)?.key == Key.Hangul) { onHangulHeld(false); return true }
+            val key = cells.getOrNull(id)?.key
+            if (action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK) {
+                if (key == Key.Hangul) { onHangulHeld(false); return true }
+                val digit = key?.takeIf { tenKeys }?.cjDigit
+                if (digit != null) { onKey(Key.Char(digit), null); return true }
+            }
             if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false
-            onKey(cells.getOrNull(id)?.key ?: return false, null)
+            onKey(key ?: return false, null)
             return true
         }
     }

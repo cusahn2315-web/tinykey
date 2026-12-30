@@ -44,6 +44,10 @@ sealed interface Key {
     data object Hangul : Key
     data object Space : Key
     data object Enter : Key
+    /** `.,?!` 키: 누를 때마다 `.` → `,` → `?` → `!` 로 넘어간다. */
+    data object Punct : Key
+    /** `한자` 키: 삼성 천지인의 오른쪽 아래 칸. 아직 한자 변환은 없다. */
+    data object Hanja : Key
 }
 
 /** The keys of one page for a given size, in dp. Every point belongs to a key: there are no dead gaps. */
@@ -62,22 +66,59 @@ class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<
     val unitWidth = width / 10                    // one letter cell
     val unitHeight: Double
     val rows: List<List<Cell>>
+    private val grid: Boolean                     // 삼성 천지인 4×4: 칸이 사각형으로 떨어져 있어 경계가 곧다
 
     init {
         fun chars(s: String, w: Double = 1.0) = s.map { Key.Char(it) to w }
-        fun third(vararg keys: Key) = keys.map { it to 10.0 / 3 }
         val letters = page == Page.LETTERS
+        if (letters && cheonjiin) {
+            // 삼성 키보드 천지인(One UI) 4줄 × 4칸 자판. 비율은 Galaxy 스크린샷을 픽셀로 잰 값(화면 너비 = 1).
+            // 칸 0.2224 · 사이 0.0211 · 좌우 여백 0.0239 · 줄 높이 0.1620 (화면 너비 384dp에서 줄 62dp)
+            val m = width * 0.0239                    // 좌우 여백
+            val gx = width * 0.0211                   // 칸 사이
+            val gy = width * 0.0220                   // 줄 사이
+            val col = (width - 2 * m - 3 * gx) / 4
+            val rowH = (height - 3 * gy) / 4
+            grid = true
+            unitHeight = rowH
+            fun colLeft(k: Int) = m + k * (col + gx)
+            fun rowTop(r: Int) = r * (rowH + gy)
+            // 손가락은 틈 한가운데에서 나뉜다: 틈과 여백까지 빈 곳 없이 덮는다.
+            val xs = doubleArrayOf(0.0, m + col + gx / 2, m + 2 * col + 1.5 * gx, m + 3 * col + 2.5 * gx, width)
+            val ys = doubleArrayOf(0.0, rowH + gy / 2, 2 * rowH + 1.5 * gy, 3 * rowH + 2.5 * gy, height)
+            fun cell(key: Key, c: Int, r: Int): Cell {
+                val l = colLeft(c)
+                val t = rowTop(r)
+                val cell = Cell(key, xs[c], ys[r], xs[c + 1], ys[r + 1], Pt(l + col / 2, t + rowH / 2))
+                cell.corners = listOf(Pt(l, t), Pt(l + col, t), Pt(l + col, t + rowH), Pt(l, t + rowH))
+                return cell
+            }
+            // 넷째 줄 첫 칸은 `!#1` · `한/영` 두 키로 반씩 갈린다.
+            val half = (col - gx) / 2
+            fun halfCell(key: Key, left: Boolean): Cell {
+                val t = rowTop(3)
+                val l = if (left) m else m + half + gx
+                val touchLeft = if (left) xs[0] else m + col / 2
+                val touchRight = if (left) m + col / 2 else xs[1]
+                val cell = Cell(key, touchLeft, ys[3], touchRight, ys[4], Pt(l + half / 2, t + rowH / 2))
+                cell.corners = listOf(Pt(l, t), Pt(l + half, t), Pt(l + half, t + rowH), Pt(l, t + rowH))
+                return cell
+            }
+            rows = listOf(
+                listOf(cell(Key.Vowel(Cheonjiin.Stroke.I), 0, 0), cell(Key.Vowel(Cheonjiin.Stroke.DOT), 1, 0),
+                       cell(Key.Vowel(Cheonjiin.Stroke.EU), 2, 0), cell(Key.Delete, 3, 0)),
+                listOf(cell(Key.Consonant(Cheonjiin.Consonant.G), 0, 1), cell(Key.Consonant(Cheonjiin.Consonant.N), 1, 1),
+                       cell(Key.Consonant(Cheonjiin.Consonant.D), 2, 1), cell(Key.Enter, 3, 1)),
+                listOf(cell(Key.Consonant(Cheonjiin.Consonant.B), 0, 2), cell(Key.Consonant(Cheonjiin.Consonant.S), 1, 2),
+                       cell(Key.Consonant(Cheonjiin.Consonant.J), 2, 2), cell(Key.Punct, 3, 2)),
+                listOf(halfCell(Key.Page(Page.NUMBERS), true), halfCell(Key.Hangul, false),
+                       cell(Key.Consonant(Cheonjiin.Consonant.O), 1, 3), cell(Key.Space, 2, 3), cell(Key.Hanja, 3, 3)),
+            )
+        } else {
+        grid = false
         val left = listOf(Key.Page(if (letters) Page.NUMBERS else Page.LETTERS) to 1.35, Key.Hangul to 1.25)
         val bottom = left + (Key.Space to 10 - 2.1 - left.sumOf { it.second }) + (Key.Enter to 2.1)
         val plan: List<List<Pair<Key, Double>>> = when {               // widths in letter cells
-            // 천지인: ㅣ ㆍ ㅡ 세 획, 자음 일곱 키, 그 아래 한/영 · ㅇㅁ · 지우기와 숫자 · 띄어쓰기 · 줄바꿈.
-            letters && cheonjiin -> listOf(
-                third(Key.Vowel(Cheonjiin.Stroke.I), Key.Vowel(Cheonjiin.Stroke.DOT), Key.Vowel(Cheonjiin.Stroke.EU)),
-                third(Key.Consonant(Cheonjiin.Consonant.G), Key.Consonant(Cheonjiin.Consonant.N), Key.Consonant(Cheonjiin.Consonant.D)),
-                third(Key.Consonant(Cheonjiin.Consonant.B), Key.Consonant(Cheonjiin.Consonant.S), Key.Consonant(Cheonjiin.Consonant.J)),
-                third(Key.Hangul, Key.Consonant(Cheonjiin.Consonant.O), Key.Delete),
-                listOf(Key.Page(Page.NUMBERS) to 1.5, Key.Space to 6.3, Key.Enter to 2.2),
-            )
             letters -> listOf(chars("qwertyuiop"), chars("asdfghjkl"),
                                    listOf(Key.Shift to 1.5) + chars("zxcvbnm") + (Key.Delete to 1.5), bottom)
             page == Page.NUMBERS -> listOf(chars("1234567890"), chars("-/:;()₩&@\""),
@@ -101,9 +142,14 @@ class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<
             rows[r][i].corners = listOf(corner(r, i, top = true, right = false, GAP_X, GAP_Y), corner(r, i, top = true, right = true, -GAP_X, GAP_Y),
                                         corner(r, i, top = false, right = true, -GAP_X, -GAP_Y), corner(r, i, top = false, right = false, GAP_X, -GAP_Y))
         }
+        }
     }
 
     fun cell(at: Pt): Cell {
+        if (grid) {
+            val row = rows.firstOrNull { at.y < it[0].bottom } ?: rows.last()
+            return row.firstOrNull { at.x < it.right } ?: row.last()
+        }
         val r = (rows.size - 1 downTo 1).firstOrNull { at.y >= edge(it, at.x) } ?: 0
         return rows[r][(0 until rows[r].size - 1).count { at.x > side(r, it, at.y) }]
     }

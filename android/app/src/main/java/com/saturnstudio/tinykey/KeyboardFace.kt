@@ -137,6 +137,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     private val palette = Palette.of(context.resources.configuration.isNight)
     private var look: Look? = null
     private var page = KeyLayout.Page.LETTERS
+    private var tint = palette.board
 
     /** What the navigation bar takes below the keys, on systems where the keyboard reaches behind it. */
     private var bottomInset = 0
@@ -182,8 +183,8 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     private val slimPaste = chip { actions.paste() }.pasting().apply { insetDp = 0f }
     private val board = LetterBoard(context).also { b ->
         b.onKey = { key, at ->
-            if (key is Key.Page) { page = key.page; refreshBoard() } else {
-                if ((key == Key.Space || key == Key.Hangul) && page != KeyLayout.Page.LETTERS) { page = KeyLayout.Page.LETTERS; refreshBoard() }
+            if (key is Key.Page) { page = key.page; refreshBoard(); requestLayout() } else {
+                if ((key == Key.Space || key == Key.Hangul) && page != KeyLayout.Page.LETTERS) { page = KeyLayout.Page.LETTERS; refreshBoard(); requestLayout() }
                 actions.key(key, at)
             }
         }
@@ -312,10 +313,13 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val sideways = resources.configuration.phoneSideways
         val big = look?.letters != true && look?.copies == null
-        // 천지인 자판은 다섯 줄이라 글자 자판을 조금 더 높게 잡는다.
+        val widthPx = MeasureSpec.getSize(widthSpec).takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        // 천지인 자판은 삼성 키보드처럼 4줄×4칸. 키판 높이 = 화면 너비 × 0.714 (One UI 스크린샷을 픽셀로 잰 비율),
+        // 그 위에 도구 줄(받아쓰기·붙여넣기·펼치기) 52dp. 영문과 숫자·기호 쪽은 원래 높이 그대로.
+        val cheon = look?.cheonjiin == true && look?.hangul == true && page == KeyLayout.Page.LETTERS
         val h = when {
             big -> if (sideways) 190 else 226
-            look?.cheonjiin == true -> if (sideways) 240 else 300
+            cheon -> if (sideways) 240 else widthPx / density * 0.714 + 52
             else -> if (sideways) 208 else 264
         }
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(dp(h).toInt() + headroom + bottomInset, MeasureSpec.EXACTLY))
@@ -337,7 +341,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         enter.accent = new.returnLabel != null
         enter.contentDescription = new.returnLabel ?: "줄바꿈"
         for (key in listOf(bigPaste, slimPaste)) key.visibility = if (new.paste) VISIBLE else GONE
-        if (old == null || old.letters != new.letters || old.cheonjiin != new.cheonjiin || (old.copies == null) != (new.copies == null)) {
+        if (old == null || old.letters != new.letters || old.hangul != new.hangul || old.cheonjiin != new.cheonjiin || (old.copies == null) != (new.copies == null)) {
             talkFace.visibility = if (new.copies == null && !new.letters) VISIBLE else INVISIBLE
             lettersFace.visibility = if (new.copies == null && new.letters) VISIBLE else INVISIBLE
             copiesFace.visibility = if (new.copies != null) VISIBLE else INVISIBLE
@@ -385,6 +389,13 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         val l = look ?: return
         board.look = LetterBoard.Look(page, l.hangul, l.shift, l.returnLabel, palette.dark, l.secret, cheonjiin = l.cheonjiin)
         board.fit(l.offsets)
+        tintBoard(l)
+    }
+
+    /** 삼성 천지인 자판일 때는 바탕을 검정으로 (스크린샷과 같은 어두운 화면). */
+    private fun tintBoard(l: Look) {
+        val c = if (palette.dark && l.cheonjiin && l.hangul && l.letters && page == KeyLayout.Page.LETTERS) CJ_BOARD else palette.board
+        if (c != tint) { tint = c; background = InsetDrawable(ColorDrawable(c), 0, headroom, 0, 0) }
     }
 
     private fun hint(t: Talk.State) = t.message.ifEmpty {

@@ -14,6 +14,7 @@ import android.view.View
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import com.saturnstudio.tinykey.KeyboardFace.Companion.isNight
 import java.text.BreakIterator
 
@@ -42,6 +43,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     private var secret = false                // a password, or a field that asks not to be remembered
     private var wide = false                  // which of the two fits is in use
     private var offsets = emptyMap<Char, Pt>()
+    private var hanjaAt = 0L                   // `한자` 키 안내를 마지막으로 띄운 때
     private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
     private val onCopy = ClipboardManager.OnPrimaryClipChangedListener { takeCopy(); if (copies) refresh() }
 
@@ -239,9 +241,19 @@ class KeyboardService : InputMethodService(), KeyboardActions {
             is Key.Delete -> typer.backspace()
             is Key.Shift -> typer.tapShift()
             is Key.Hangul -> { hangulBefore = Store.hangul; typer.switchLanguage(); Store.hangul = typer.hangul }
+            is Key.Punct -> typer.punctuation()
+            is Key.Hanja -> hanjaTold()
             is Key.Page -> {}
         }
         refresh()
+    }
+
+    /** 삼성 천지인의 `한자` 자리. 아직 한자 사전이 없어 짧게 알려만 준다. */
+    private fun hanjaTold() {
+        val t = SystemClock.uptimeMillis()
+        if (t - hanjaAt < 2000) return
+        hanjaAt = t
+        Toast.makeText(this, "한자 변환은 아직 지원하지 않아요", Toast.LENGTH_SHORT).show()
     }
 
     private val action get() = if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) EditorInfo.IME_ACTION_NONE

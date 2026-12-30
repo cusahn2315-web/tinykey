@@ -40,6 +40,8 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
     private var editedAt = LONG_AGO
     private var spaceAt = LONG_AGO
     private var shiftAt = LONG_AGO
+    private var punctAt = LONG_AGO
+    private var punctIndex = -1
     private var autoShift = false
 
     private class Tap(val key: Char, val at: Pt)
@@ -85,6 +87,27 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
         settleTap()
         finish()
         insert(s)
+        updateCapitals()
+    }
+
+    /**
+     * 천지인 `.,?!` 키. 조합 중인 음절을 먼저 확정하고 `.`를 넣는다. 짧은 사이에 다시 누르면
+     * `.` → `,` → `?` → `!` → `.` 로 바뀌고, 사이가 지나거나 다른 글자가 들어오면 다시 `.`부터.
+     */
+    fun punctuation() {
+        settleTap()
+        finish()
+        val t = now()
+        val last = target.before?.lastOrNull()
+        if (t - punctAt in 0..PUNCT_PAUSE && punctIndex >= 0 && last == PUNCT[punctIndex]) {
+            punctIndex = (punctIndex + 1) % PUNCT.size
+            target.replaceLast(PUNCT[punctIndex].toString())
+        } else {
+            punctIndex = 0
+            insert(".")
+        }
+        punctAt = t
+        editedAt = t
         updateCapitals()
     }
 
@@ -156,6 +179,8 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
         forgetSyllable()
         lastTap = null
         regretted = null
+        punctIndex = -1
+        punctAt = LONG_AGO
         shift = Shift.OFF
         autoShift = false
         updateCapitals()
@@ -244,6 +269,8 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
 
     private companion object {
         const val LONG_AGO = Long.MIN_VALUE / 2
+        const val PUNCT_PAUSE = 800L
+        val PUNCT = charArrayOf('.', ',', '?', '!')
 
         /** From one letter key to another, in key sizes. */
         fun step(a: Char, b: Char): Pt? {
