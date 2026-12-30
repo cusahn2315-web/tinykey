@@ -175,11 +175,16 @@ private object Idle : KeyboardActions {
     override fun arm(cancel: Boolean) {}
     override fun release(cancelled: Boolean) {}
     override fun nextLanguage() {}
-    override fun nextKeyboard() {}
     override fun chooseKeyboard() {}
+    override fun takeLanguageBack() {}
+    override fun closeBubble() {}
     override fun showLetters(on: Boolean) {}
     override fun key(key: Key, at: Pt?) {}
     override fun moveCursor(steps: Int) {}
+    override fun paste() {}
+    override fun showCopies(on: Boolean) {}
+    override fun pasteCopy(text: String) {}
+    override fun deleteCopy(text: String?) {}
 }
 
 @Composable

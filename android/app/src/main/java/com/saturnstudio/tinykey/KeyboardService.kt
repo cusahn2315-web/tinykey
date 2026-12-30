@@ -1,14 +1,16 @@
 package com.saturnstudio.tinykey
 
+import android.app.KeyguardManager
+import android.content.ClipboardManager
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.os.Build
+import android.os.SystemClock
 import android.text.InputType
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -31,9 +33,17 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     private var cursor = -1                   // as the app last reported it ...
     private var anchor = -1                   // ... and the other end of the selection
     private var letters = false
+    private var bubble: Tip? = null
+    private var bubbleFor: Boolean? = null    // the face that had its turn, letters or big button; null while there is no keyboard
+    private var bubbleSince = 0L
+    private var copies = false                // the list of copied texts is there instead of the keys
+    private var locked = false                // whoever holds the phone now must not see that list
+    private var hangulBefore = true           // the stored language, before 한/영 was last touched
     private var secret = false                // a password, or a field that asks not to be remembered
     private var wide = false                  // which of the two fits is in use
     private var offsets = emptyMap<Char, Pt>()
+    private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
+    private val onCopy = ClipboardManager.OnPrimaryClipChangedListener { takeCopy(); if (copies) refresh() }
 
     override fun onCreate() {
         super.onCreate()
@@ -41,12 +51,14 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         talk.onChange = { refresh() }
         talk.onText = ::said
         talk.onFeel = { feel(it) }
+        clipboard.addPrimaryClipChangedListener(onCopy)
         talk.onNoPermission = {
             startActivity(Intent(this, PermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         }
     }
 
     override fun onDestroy() {
+        clipboard.removePrimaryClipChangedListener(onCopy)
         talk.leave()
         talk.hold(false)
         super.onDestroy()
@@ -58,12 +70,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         val f = KeyboardFace(this, this)
         face = f
         // The keyboard stays where it is when the screen goes off; the microphone must not.
-        f.onScreenOff = { talk.leave(); talk.hold(false) }
-        // From Android 15 on the keyboard reaches behind the navigation bar.
-        f.setOnApplyWindowInsetsListener { _, insets ->
-            if (Build.VERSION.SDK_INT >= 35) f.bottomInset = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()).bottom
-            insets
-        }
+        f.onScreenOff = { talk.leave(); talk.hold(false); copies = false; refresh() }
         window.window?.let { w ->
             val palette = Palette.of(resources.configuration.isNight)
             @Suppress("DEPRECATION")
@@ -83,6 +90,12 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         out.contentTopInsets += face?.headroom ?: 0
         out.visibleTopInsets = out.contentTopInsets
         out.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
+        // The bubble reaches above the keys, and can be tapped there.
+        val over = face?.bubbleInWindow() ?: return
+        val whole = window.window?.decorView ?: return
+        out.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        out.touchableRegion.set(0, out.contentTopInsets, whole.width, whole.height)
+        out.touchableRegion.union(over)
     }
 
     /** Never the full-screen editor that hides the app when the phone lies sideways. */
@@ -91,7 +104,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         info = attribute
-        if (!restarting) editor++
+        if (!restarting) { editor++; copies = false }
         anchor = attribute.initialSelStart
         cursor = attribute.initialSelEnd
         val kind = attribute.inputType and InputType.TYPE_MASK_CLASS
@@ -115,6 +128,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     override fun onStartInputView(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInputView(attribute, restarting)
         talk.hold(Store.keepMic)
+        locked = getSystemService(KeyguardManager::class.java).isDeviceLocked
         if (!restarting) {
             offsets = if (Store.fitKeys) Store.touchFit(wide).offsets() else emptyMap()    // the keys only move between two appearances
             face?.open(if (attribute.inputType and InputType.TYPE_MASK_CLASS in DIGITS) KeyLayout.Page.NUMBERS else KeyLayout.Page.LETTERS)
@@ -131,10 +145,24 @@ class KeyboardService : InputMethodService(), KeyboardActions {
 
     private fun saveFit() { typer.takeFit()?.let { Store.setTouchFit(wide, it) } }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        takeCopy()                               // made while this service was not running
+        face?.shown()
+        bringBubble()
+        refresh()
+    }
+
     /** Not when the input view finishes: that one comes and goes with every field. */
     override fun onWindowHidden() {
         super.onWindowHidden()
         talk.hold(false)
+        // While the screen turns or unfolds the keyboard comes and goes a few times: nobody has read it then.
+        putBubbleAway()
+        bubble = null
+        bubbleFor = null
+        copies = false
+        refresh()
     }
 
     override fun onUpdateSelection(oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int, composeStart: Int, composeEnd: Int) {
@@ -147,13 +175,15 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     }
 
     private fun refresh() {
-        face?.show(KeyboardFace.Look(talk.state, Store.lang, letters, typer.hangul, typer.shift, returnLabel(),
-                                     shouldOfferSwitchingToNextInputMethod(), secret, offsets))
+        if (bubbleFor != null && bubbleFor != letters) { putBubbleAway(); bringBubble() }       // the other face has its own
+        face?.show(KeyboardFace.Look(talk.state, Store.lang, letters, typer.hangul, typer.shift, returnLabel(), secret, offsets, bubble,
+                                     paste = !locked, copies = if (copies) Store.copies else null))
     }
 
     // talking
 
     override fun press() {
+        putBubbleAway()
         typer.finish()
         // While the last recording is still being recognized, it keeps the field it was spoken into.
         if (!talk.press()) return
@@ -191,6 +221,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     // typing
 
     override fun key(key: Key, at: Pt?) {
+        putBubbleAway()
         feel(Talk.Feel.TICK)
         getSystemService(AudioManager::class.java).playSoundEffect(when (key) {      // if the user has touch sounds on
             is Key.Delete -> AudioManager.FX_KEYPRESS_DELETE
@@ -204,8 +235,7 @@ class KeyboardService : InputMethodService(), KeyboardActions {
             is Key.Enter -> enter()
             is Key.Delete -> typer.backspace()
             is Key.Shift -> typer.tapShift()
-            is Key.Hangul -> { typer.switchLanguage(); Store.hangul = typer.hangul }
-            is Key.Globe -> nextKeyboard()
+            is Key.Hangul -> { hangulBefore = Store.hangul; typer.switchLanguage(); Store.hangul = typer.hangul }
             is Key.Page -> {}
         }
         refresh()
@@ -250,6 +280,56 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         face?.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
     }
 
+    // what was copied
+
+    private fun takeCopy() {
+        val at = clipboard.primaryClipDescription?.timestamp ?: return
+        if (at == Store.copySeen) return
+        val clip = clipboard.primaryClip ?: return
+        Store.copySeen = at
+        val text = (0 until clip.itemCount).map { clip.getItemAt(it) }.mapNotNull { it.text ?: it.uri?.takeIf { u -> u.scheme != "content" } }.joinToString("\n")
+        if (text.isNotBlank()) Store.addCopy(text)
+    }
+
+    override fun paste() {
+        putBubbleAway()
+        takeCopy()
+        val last = Store.copies.firstOrNull()
+        when {
+            clipboard.primaryClipDescription?.hasMimeType("text/*") == false -> {      // a picture: only the app can take it
+                feel(Talk.Feel.TICK)
+                typer.finish()
+                currentInputConnection?.performContextMenuAction(android.R.id.paste)
+            }
+            last != null -> { pasteCopy(last); tell(Tip.COPIES); refresh() }
+            else -> showCopies(true)             // says that there is nothing yet
+        }
+    }
+
+    override fun pasteCopy(text: String) {
+        copies = false
+        feel(Talk.Feel.TICK)
+        typer.finish()
+        field.insert(text)
+        typer.updateCapitals()
+        refresh()
+    }
+
+    override fun showCopies(on: Boolean) {
+        putBubbleAway()
+        bubble = null
+        copies = on
+        if (on && Store.copies.isNotEmpty()) Store.setHints(Tip.COPIES, 0)      // found it
+        feel(Talk.Feel.TICK)
+        refresh()
+    }
+
+    override fun deleteCopy(text: String?) {
+        if (text == null) Store.clearCopies() else Store.deleteCopy(text)
+        feel(Talk.Feel.TICK)
+        refresh()
+    }
+
     // the other keys
 
     override fun nextLanguage() {
@@ -261,18 +341,57 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     override fun showLetters(on: Boolean) {
         letters = on
         Store.letters = on
+        if (on) Store.setHints(Tip.LETTERS, 0)      // found them
         feel(Talk.Feel.TICK)
         refresh()
     }
 
-    override fun nextKeyboard() { if (!switchToNextInputMethod(false)) chooseKeyboard() }
+    /** The finger stayed on 한/영: it was not about the language. An address starts in English whatever is stored, so both go back. */
+    override fun takeLanguageBack() {
+        typer.switchLanguage()
+        Store.hangul = hangulBefore
+        feel(Talk.Feel.TICK)
+        refresh()
+    }
 
-    override fun chooseKeyboard() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+    /** Out of the way until the keyboard comes up the next time, once there was time to read it. */
+    private fun putBubbleAway() {
+        val tip = bubble ?: return
+        if (SystemClock.uptimeMillis() - bubbleSince < 1500) return
+        Store.setHints(tip, maxOf(0, Store.hints(tip) - 1))
+        bubble = null
+    }
+
+    private fun bringBubble() {
+        bubbleFor = letters
+        bubble = null
+        tell(if (letters) Tip.KEYBOARDS else Tip.LETTERS)
+    }
+
+    private fun tell(tip: Tip) {
+        if (Store.hints(tip) == 0) return
+        bubble = tip
+        bubbleSince = SystemClock.uptimeMillis()
+    }
+
+    /** Read, or no longer needed: it does not come back. */
+    override fun closeBubble() {
+        bubble?.let { Store.setHints(it, 0) }
+        bubble = null
+        refresh()
+    }
+
+    override fun chooseKeyboard() {
+        Store.setHints(Tip.KEYBOARDS, 0)         // found it
+        if (bubble == Tip.KEYBOARDS) { bubble = null; refresh() }
+        getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+    }
 
     /** The text field in the app being typed into. */
     private inner class Field : TypingTarget {
         override val before get() = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString()
-        override fun insert(text: String) { currentInputConnection?.commitText(text, 1) }
+        /** In pieces: a very long text does not get through to the app in one. */
+        override fun insert(text: String) { text.chunked(50_000).forEach { currentInputConnection?.commitText(it, 1) } }
         override fun compose(done: String, open: String) {
             val c = currentInputConnection ?: return
             c.beginBatchEdit()

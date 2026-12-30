@@ -5,19 +5,32 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Build
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.AbsListView
+import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.GridView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.RequiresApi
 
 /** What the keyboard asks for. */
 interface KeyboardActions {
@@ -25,14 +38,20 @@ interface KeyboardActions {
     fun arm(cancel: Boolean)
     fun release(cancelled: Boolean)
     fun nextLanguage()
-    fun nextKeyboard()
     fun chooseKeyboard()
+    fun takeLanguageBack()
+    fun closeBubble()
     fun showLetters(on: Boolean)
     fun key(key: Key, at: Pt?)
     fun moveCursor(steps: Int)
+    fun paste()
+    fun showCopies(on: Boolean)
+    fun pasteCopy(text: String)
+    /** Null: all of them. */
+    fun deleteCopy(text: String?)
 }
 
-/** The keyboard: the big hold-to-talk button, or the letter keys below a slim one. */
+/** The keyboard: the big hold-to-talk button, or the letter keys below a slim one, or what was copied to choose from. */
 @SuppressLint("ViewConstructor")
 class KeyboardFace(context: Context, private val actions: KeyboardActions) : FrameLayout(context) {
     var onScreenOff: () -> Unit = {}
@@ -42,6 +61,58 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         super.onAttachedToWindow()
         requestApplyInsets()
     }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(clearing)
+        removeCallbacks(again)
+    }
+
+    /** From Android 15 on the keyboard reaches behind the navigation bar. */
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        if (Build.VERSION.SDK_INT >= 35) {
+            val told = bar(insets)
+            if (told > 0) bottomInset = told else post(clearing)
+        }
+        return insets
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        placeBubble()
+        if (changed) post(clearing)
+    }
+
+    /** The keyboard is on screen again. The bar may follow a moment later, and what the system said before may be old. */
+    fun shown() {
+        requestApplyInsets()
+        post(clearing)
+        removeCallbacks(again)
+        postDelayed(again, 400)
+    }
+
+    private val clearing = Runnable { clearBar() }
+    private val again = Runnable { requestApplyInsets(); clearBar() }
+
+    /**
+     * Looks for itself how far the navigation bar lies over the keys. What the system tells is not enough on Samsung
+     * phones: there the bar still covered the bottom row in 0.1.2.
+     */
+    private fun clearBar() {
+        if (Build.VERSION.SDK_INT < 35 || !isAttachedToWindow || height == 0) return
+        val at = IntArray(2)
+        var bar = rootWindowInsets?.let(::bar) ?: 0
+        if (bar == 0) {                          // no bar below, or nobody said so: ask about the whole screen
+            val screen = context.getSystemService(WindowManager::class.java).currentWindowMetrics
+            rootView.getLocationOnScreen(at)
+            if (at[1] + rootView.height >= screen.bounds.bottom) bar = screen.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+        }
+        getLocationInWindow(at)
+        bottomInset = maxOf(0, bar - (rootView.height - at[1] - height))
+    }
+
+    @RequiresApi(30)
+    private fun bar(insets: WindowInsets) = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()).bottom
 
     override fun onScreenStateChanged(state: Int) {
         super.onScreenStateChanged(state)
@@ -55,9 +126,11 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         val hangul: Boolean = true,
         val shift: Typer.Shift = Typer.Shift.OFF,
         val returnLabel: String? = null,
-        val globe: Boolean = false,
         val secret: Boolean = false,
         val offsets: Map<Char, Pt> = emptyMap(),
+        val bubble: Tip? = null,
+        val paste: Boolean = true,
+        val copies: List<String>? = null,        // shown instead of the keys
     )
 
     private val palette = Palette.of(context.resources.configuration.isNight)
@@ -65,7 +138,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     private var page = KeyLayout.Page.LETTERS
 
     /** What the navigation bar takes below the keys, on systems where the keyboard reaches behind it. */
-    var bottomInset = 0
+    private var bottomInset = 0
         set(v) { if (field != v) { field = v; setPadding(0, headroom, 0, v); requestLayout() } }
 
     /**
@@ -79,23 +152,23 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     private val hint = TextView(context).apply {
         textSize = 13f
         gravity = Gravity.CENTER
-        isSingleLine = true
+        maxLines = 1
+        setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP)
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val toLetters = chip { actions.showLetters(true) }.apply { title = "가A"; contentDescription = "글자 자판" }
+    private val toLetters = chip { actions.showLetters(true) }.apply { title = "가A"; contentDescription = "글자 자판"; onHold = { actions.chooseKeyboard() }; heldSpoken = "키보드 목록" }
+    private val bigPaste = chip { actions.paste() }.pasting().apply { insetDp = 4f; iconDp = 17f }
     private val bigButton = TalkButton(context).wired()
-    private val globe = key(R.drawable.ic_globe, "다음 키보드") { actions.nextKeyboard() }.apply { onHold = { actions.chooseKeyboard() } }
     private val enter = key(R.drawable.ic_return, "줄바꿈") { actions.key(Key.Enter, null) }
     private val talkFace = column(8) {
         setPadding(px(6), px(6), px(6), px(4))
         add(row(8) {
             add(language, 64, 28)
             add(hint, 0, MATCH, 1f)
-            add(toLetters, 64, 28)
+            add(row(0) { add(bigPaste, 56); add(toLetters, 64) }, WRAP, 28)
         }, MATCH, 30)
         add(bigButton, MATCH, 0, 1f)
         add(row(6) {
-            add(globe, 42)
             for (s in listOf(",", ".", "?")) add(key(0, s, letter = true) { actions.key(Key.Char(s[0]), null) }.apply { title = s; textDp = 20f }, 36)
             add(key(0, "스페이스", letter = true) { actions.key(Key.Space, null) }.apply { title = "스페이스" }, 0, MATCH, 1f)
             add(key(R.drawable.ic_backspace, "지우기") { actions.key(Key.Delete, null) }.apply { repeats = true }, 48)
@@ -105,6 +178,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
 
     // the letters
     private val slimButton = TalkButton(context, compact = true).wired()
+    private val slimPaste = chip { actions.paste() }.pasting().apply { insetDp = 0f }
     private val board = LetterBoard(context).also { b ->
         b.onKey = { key, at ->
             if (key is Key.Page) { page = key.page; refreshBoard() } else {
@@ -113,7 +187,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
             }
         }
         b.onCursor = { actions.moveCursor(it) }
-        b.onGlobeHeld = { actions.chooseKeyboard() }
+        b.onHangulHeld = { switched -> if (switched) actions.takeLanguageBack(); actions.chooseKeyboard() }
         b.plain = context.resources.configuration.phoneSideways
     }
     private val lettersFace = column(4) {
@@ -121,10 +195,104 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         add(row(8) {
             setPadding(px(6), 0, px(6), 0)
             add(slimButton, 0, MATCH, 1f)
+            add(slimPaste, 46)
             add(key(R.drawable.ic_expand, "큰 말하기 버튼") { actions.showLetters(false) }.apply { radiusDp = 14f; raised = false }, 46)
         }, MATCH, 40)
         add(board, MATCH, 0, 1f)
     }
+
+    // what was copied
+    private val clear = TextView(context).apply {
+        textSize = 13f
+        gravity = Gravity.CENTER
+        setPadding(px(14), 0, px(8), 0)
+        setOnClickListener { if (sure) actions.deleteCopy(null) else sure = true }
+    }
+    private var sure = false                     // it is easily hit by a finger that comes from the paste key
+        set(v) {
+            field = v
+            clear.text = if (v) "한 번 더 누르면 다 지워요" else "모두 지우기"
+            clear.setTextColor(if (v) Theme.LISTEN else palette.label.alpha(0.6))
+        }
+    private val nothing = TextView(context).apply {
+        text = "아직 복사한 글이 없어요"
+        textSize = 14f
+        gravity = Gravity.CENTER
+        setTextColor(palette.label.alpha(0.6))
+    }
+    private var copies = emptyList<String>()
+    private val cards = object : BaseAdapter() {
+        override fun getCount() = copies.size
+        override fun getItem(i: Int) = copies[i]
+        override fun getItemId(i: Int) = i.toLong()
+        override fun getView(i: Int, old: View?, parent: ViewGroup) = card(copies[i]).apply { layoutParams = AbsListView.LayoutParams(MATCH, px(62)) }
+    }
+    private val cardGrid = GridView(context).apply {
+        numColumns = maxOf(2, resources.configuration.screenWidthDp / 190)
+        horizontalSpacing = px(6)
+        verticalSpacing = px(6)
+        setPadding(0, 0, 0, px(6))
+        clipToPadding = false
+        isVerticalScrollBarEnabled = false
+        selector = ColorDrawable(0)
+        adapter = cards
+    }
+    private val copiesFace = column(8) {
+        clipChildren = true                      // the cards scroll away below the title
+        setPadding(px(6), px(6), px(6), 0)
+        add(row(12) {
+            add(key(R.drawable.ic_back, "키보드로 돌아가기") { actions.showCopies(false) }.apply { radiusDp = 14f; raised = false }, 46)
+            add(TextView(context).apply {
+                text = "복사 기록"
+                textSize = 15f
+                typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+                gravity = Gravity.CENTER_VERTICAL
+                setTextColor(palette.label)
+            }, 0, MATCH, 1f)
+            add(clear, WRAP)
+        }, MATCH, 36)
+        add(cardGrid, MATCH, 0, 1f)
+        add(nothing, MATCH, 0, 1f)
+    }
+
+    private fun fillCopies(new: List<String>) {
+        sure = false
+        copies = new
+        cards.notifyDataSetChanged()
+        for (v in listOf(clear, cardGrid)) v.visibility = if (new.isEmpty()) GONE else VISIBLE
+        nothing.visibility = if (new.isEmpty()) VISIBLE else GONE
+    }
+
+    /** Two lines of a copied text. A tap pastes it, the cross deletes it. */
+    private fun card(copy: String) = row(0) {
+        fun plate(color: Int) = LayerDrawable(Array(2) { GradientDrawable().apply { cornerRadius = dp(9); setColor(if (it == 0) palette.shadow else color) } })
+            .apply { setLayerInset(0, 0, px(1), 0, 0); setLayerInset(1, 0, 0, 0, px(1)) }
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), plate(palette.special))
+            addState(intArrayOf(), plate(palette.key))
+        }
+        val shown = copy.take(300).trim().replace(Regex("\\s+"), " ")
+        contentDescription = shown
+        setOnClickListener { actions.pasteCopy(copy) }
+        add(TextView(context).apply {
+            text = shown
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+            setTextColor(palette.label)
+            setPadding(px(12), 0, 0, 0)
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }, 0, MATCH, 1f)
+        add(ImageView(context).apply {
+            setImageResource(R.drawable.ic_close)
+            setColorFilter(palette.label.alpha(0.45))
+            setPadding(px(11), px(23), px(12), px(24))
+            contentDescription = "지우기"
+            setOnClickListener { actions.deleteCopy(copy) }
+        }, 38)
+    }
+
+    private val bubble = KeyBubble(context, palette.dark) { actions.closeBubble() }.apply { visibility = GONE }
 
     init {
         background = InsetDrawable(ColorDrawable(palette.board), 0, headroom, 0, 0)
@@ -136,11 +304,14 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         hint.setTextColor(palette.label.alpha(0.6))
         addView(talkFace, LayoutParams(MATCH, MATCH))
         addView(lettersFace, LayoutParams(MATCH, MATCH))
+        addView(copiesFace, LayoutParams(MATCH, MATCH))
+        addView(bubble, LayoutParams(WRAP, WRAP))
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val sideways = resources.configuration.phoneSideways
-        val h = if (look?.letters != true) (if (sideways) 190 else 226) else if (sideways) 208 else 264
+        val big = look?.letters != true && look?.copies == null
+        val h = if (big) (if (sideways) 190 else 226) else if (sideways) 208 else 264
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(dp(h).toInt() + headroom + bottomInset, MeasureSpec.EXACTLY))
     }
 
@@ -156,21 +327,57 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         language.title = new.lang.short
         language.contentDescription = "언어: ${new.lang.label}"
         hint.text = hint(new.talk)
-        globe.visibility = if (new.globe) VISIBLE else GONE
         enter.title = new.returnLabel
         enter.accent = new.returnLabel != null
         enter.contentDescription = new.returnLabel ?: "줄바꿈"
-        if (old?.letters != new.letters) {
-            talkFace.visibility = if (new.letters) INVISIBLE else VISIBLE
-            lettersFace.visibility = if (new.letters) VISIBLE else INVISIBLE
+        for (key in listOf(bigPaste, slimPaste)) key.visibility = if (new.paste) VISIBLE else GONE
+        if (old == null || old.letters != new.letters || (old.copies == null) != (new.copies == null)) {
+            talkFace.visibility = if (new.copies == null && !new.letters) VISIBLE else INVISIBLE
+            lettersFace.visibility = if (new.copies == null && new.letters) VISIBLE else INVISIBLE
+            copiesFace.visibility = if (new.copies != null) VISIBLE else INVISIBLE
+            cardGrid.setSelection(0)
             requestLayout()
         }
+        if (new.copies != null && new.copies != old?.copies) fillCopies(new.copies)
         refreshBoard()
+        val tip = new.bubble
+        if (tip == null) bubble.visibility = GONE else if (tip != old?.bubble) {
+            bubble.overKeys = tip == Tip.KEYBOARDS
+            bubble.words = tip.words
+            bubble.contentDescription = tip.spoken
+            bubble.appear()
+        }
+    }
+
+    /** Above the key it is about. */
+    private fun placeBubble() {
+        if (bubble.visibility != VISIBLE) return
+        val key = Rect()
+        val about = when (look?.bubble) {
+            Tip.KEYBOARDS -> board
+            Tip.COPIES -> if (look?.letters == true) slimPaste else bigPaste
+            else -> toLetters
+        }
+        if (about === board) board.place(Key.Hangul, key) else about.getDrawingRect(key)
+        offsetDescendantRectToMyCoords(about, key)
+        val edge = dp(6).toInt()
+        val x = (key.centerX() - bubble.measuredWidth / 2).coerceIn(edge, maxOf(edge, width - bubble.measuredWidth - edge))
+        val y = maxOf(0, key.top - bubble.measuredHeight)
+        bubble.tail = (key.centerX() - x).toFloat()
+        bubble.layout(x, y, x + bubble.measuredWidth, y + bubble.measuredHeight)
+    }
+
+    /** Where in the window the bubble can be tapped, if it is there. */
+    fun bubbleInWindow(): Rect? {
+        if (bubble.visibility != VISIBLE) return null
+        val at = IntArray(2)
+        getLocationInWindow(at)                  // not the bubble's own: that one is still growing
+        return Rect(bubble.left, bubble.top, bubble.right, bubble.bottom).apply { offset(at[0], at[1]) }
     }
 
     private fun refreshBoard() {
         val l = look ?: return
-        board.look = LetterBoard.Look(page, l.hangul, l.shift, l.returnLabel, l.globe, palette.dark, l.secret)
+        board.look = LetterBoard.Look(page, l.hangul, l.shift, l.returnLabel, palette.dark, l.secret)
         board.fit(l.offsets)
     }
 
@@ -194,6 +401,8 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     private fun px(v: Int) = dp(v).toInt()
 
     private fun chip(tap: () -> Unit) = KeyButton(context, palette, tap).apply { radiusDp = 14f; raised = false; textDp = 13f; strong = true; insetDp = 8f }
+
+    private fun KeyButton.pasting() = apply { icon = R.drawable.ic_paste; contentDescription = "붙여넣기"; onHold = { actions.showCopies(true) }; heldSpoken = "복사 기록" }
 
     private fun key(icon: Int, spoken: String, letter: Boolean = false, tap: () -> Unit) = KeyButton(context, palette, tap).apply {
         this.icon = icon
@@ -221,6 +430,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
 
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         val Configuration.isNight get() = uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     }
 }
@@ -231,6 +441,7 @@ class KeyButton(context: Context, private val palette: Palette, private val tap:
     var title: String? = null
         set(v) { if (field != v) { field = v; invalidate() } }
     var icon = 0
+    var iconDp = 22f
     var letter = false                 // the lighter color of keys that type something
     var accent = false
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -241,6 +452,8 @@ class KeyButton(context: Context, private val palette: Palette, private val tap:
     var textDp = 15f
     var insetDp = 0f                   // narrower than the area that can be touched
     var onHold: (() -> Unit)? = null
+        set(v) { field = v; isLongClickable = v != null }
+    var heldSpoken: String? = null     // what holding it does, for TalkBack
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -272,9 +485,12 @@ class KeyButton(context: Context, private val palette: Palette, private val tap:
 
     override fun performClick(): Boolean { super.performClick(); tap(); return true }
 
+    override fun performLongClick() = onHold?.let { it(); true } ?: super.performLongClick()       // TalkBack
+
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.className = Button::class.java.name
+        if (heldSpoken != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, heldSpoken))
     }
 
     override fun onDraw(c: Canvas) {
@@ -296,7 +512,7 @@ class KeyButton(context: Context, private val palette: Palette, private val tap:
             text.typeface = if (strong || accent) SEMIBOLD else Typeface.DEFAULT
             c.drawText(s, width / 2f, height / 2f - (text.ascent() + text.descent()) / 2, text)
         } else if (icon != 0) {
-            val half = dp(11).toInt()
+            val half = dp(iconDp / 2).toInt()
             context.getDrawable(icon)?.mutate()?.apply {
                 setTint(ink)
                 setBounds(width / 2 - half, height / 2 - half, width / 2 + half, height / 2 + half)

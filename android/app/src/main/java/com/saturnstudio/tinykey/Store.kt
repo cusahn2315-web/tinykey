@@ -36,6 +36,13 @@ enum class Lang(val code: String, val label: String, val short: String) {
 data class Dictation(val text: String, val seconds: Double, val ms: Int, val date: Long = System.currentTimeMillis(),
                      val id: String = UUID.randomUUID().toString())
 
+/** What a speech bubble over the keyboard tells: something a key does that is easily missed. [key] counts how often it still comes. */
+enum class Tip(val key: String, val words: String, val spoken: String) {
+    KEYBOARDS("listHints", "꾹 누르면 키보드 목록이 나와요", "한영 전환 키를 길게 누르면 키보드 목록이 나와요. 닫기"),
+    LETTERS("letterHints", "누르면 키보드가 나와요", "글자 자판 키를 누르면 키보드가 나와요. 닫기"),
+    COPIES("copyHints", "꾹 누르면 복사 기록이 나와요", "붙여넣기 키를 길게 누르면 복사 기록이 나와요. 닫기"),
+}
+
 /**
  * What tinykey keeps, for the app and the keyboard alike: they are one process. Main thread only. Nothing here touches
  * the network (the app has no permission for it): text and settings stay in the app's own storage.
@@ -43,9 +50,11 @@ data class Dictation(val text: String, val seconds: Double, val ms: Int, val dat
 @SuppressLint("StaticFieldLeak")          // the application context
 object Store {
     const val HISTORY_LIMIT = 200
+    const val COPIES_LIMIT = 50
     private const val TAG = "tinykey"
     private lateinit var prefs: SharedPreferences
     private lateinit var historyFile: AtomicFile
+    private lateinit var copiesFile: AtomicFile
     private val writer = Executors.newSingleThreadExecutor()
 
     private var langState by mutableStateOf(Lang.AUTO)
@@ -66,11 +75,15 @@ object Store {
     fun open(context: Context) {
         prefs = context.getSharedPreferences("tinykey", Context.MODE_PRIVATE)
         historyFile = AtomicFile(File(context.filesDir, "history.json"))
+        copiesFile = AtomicFile(File(context.filesDir, "copies.json"))
         langState = Lang.entries.firstOrNull { it.code == prefs.getString("lang", null) } ?: Lang.AUTO
         saveHistoryState = prefs.getBoolean("saveHistory", true)
         fitKeysState = prefs.getBoolean("fitKeys", true)
         for (wide in listOf(false, true)) fits[wide] = readFit(wide)
         history = readHistory()
+        copies = readCopies()
+        // Up to 0.1.2 a globe key led to the other keyboards. Who knows tinykey from then is told where that went.
+        for (tip in listOf(Tip.KEYBOARDS, Tip.LETTERS)) if (!prefs.contains(tip.key)) setHints(tip, if (prefs.getBoolean("onboarded", false)) 5 else 0)
     }
 
     // settings
@@ -99,6 +112,10 @@ object Store {
     var letters by flag("letters", false)
     /** ... for Korean. */
     var hangul by flag("hangul", true)
+
+    /** How many more times a bubble is shown. */
+    fun hints(tip: Tip) = prefs.getInt(tip.key, 5)
+    fun setHints(tip: Tip, n: Int) { prefs.edit().putInt(tip.key, n).apply() }
 
     var onboarded by observedFlag("onboarded")
     var usedElsewhere by observedFlag("usedElsewhere")
@@ -176,19 +193,19 @@ object Store {
 
     private fun writeHistory() {
         val items = history
-        writer.execute {
-            val json = JSONArray()
-            items.forEach {
-                json.put(JSONObject().put("id", it.id).put("text", it.text).put("date", it.date).put("seconds", it.seconds).put("ms", it.ms))
-            }
-            val out = historyFile.startWrite()
-            try {
-                out.write(json.toString().toByteArray())
-                historyFile.finishWrite(out)
-            } catch (e: Exception) {
-                historyFile.failWrite(out)
-                log("writing the history failed: $e")
-            }
+        write(historyFile) {
+            items.map { JSONObject().put("id", it.id).put("text", it.text).put("date", it.date).put("seconds", it.seconds).put("ms", it.ms) }
+        }
+    }
+
+    private fun write(file: AtomicFile, items: () -> List<Any>) = writer.execute {
+        val out = file.startWrite()
+        try {
+            out.write(JSONArray(items()).toString().toByteArray())
+            file.finishWrite(out)
+        } catch (e: Exception) {
+            file.failWrite(out)
+            log("writing ${file.baseFile.name} failed: $e")
         }
     }
 
@@ -199,6 +216,34 @@ object Store {
         }
     }.getOrDefault(emptyList())
 
-    /** Times and errors for debugging; never what was said or typed. */
+    // copied texts
+
+    /** What was copied, in any app, the latest first. The keyboard's paste key is all that uses it. */
+    var copies = listOf<String>()
+        private set
+
+    /** When the copy that was last looked at was made: what is deleted here is still on the clipboard, and must not come back. */
+    var copySeen: Long
+        get() = prefs.getLong("copySeen", 0)
+        set(v) { prefs.edit().putLong("copySeen", v).apply() }
+
+    fun addCopy(text: String) {
+        var room = 500_000                       // characters: a file that is read when the keyboard starts
+        copies = (listOf(text) + (copies - text)).take(COPIES_LIMIT).takeWhile { room -= it.length; room >= 0 || it == text }
+        writeCopies()
+    }
+
+    fun deleteCopy(text: String) { copies = copies - text; writeCopies() }
+
+    fun clearCopies() { copies = emptyList(); writeCopies() }
+
+    private fun writeCopies() { val items = copies; write(copiesFile) { items } }
+
+    private fun readCopies(): List<String> = runCatching {
+        val json = JSONArray(String(copiesFile.readFully()))
+        (0 until json.length()).map { json.getString(it) }
+    }.getOrDefault(emptyList())
+
+    /** Times and errors for debugging; never what was said, typed or copied. */
     fun log(message: String) { Log.i(TAG, message) }
 }

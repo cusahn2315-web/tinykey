@@ -132,7 +132,7 @@ class KeyLayoutTest {
 
     @Test fun everyPointBelongsToAKeyAndEveryMiddleToItsOwn() {
         for (page in KeyLayout.Page.entries) for (offsets in listOf(emptyMap(), thumb.offsets())) {
-            val layout = KeyLayout(page, 390.0, 208.0, globe = true, offsets)
+            val layout = KeyLayout(page, 390.0, 208.0, offsets)
             for (cell in layout.rows.flatten()) assertEquals(cell.key, layout.cell(cell.middle).key)
             for (x in -5..395 step 5) for (y in -5..215 step 5) layout.cell(Pt(x.toDouble(), y.toDouble()))
         }

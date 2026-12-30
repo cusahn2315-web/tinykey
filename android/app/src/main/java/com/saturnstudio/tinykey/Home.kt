@@ -300,7 +300,7 @@ private fun Settings(app: AppState, practice: () -> Unit, back: () -> Unit) {
             }
             Toggle("마이크 켜 두기", Store.keepMic) { Store.keepMic = it }
         }
-        Section("기록", "기록은 이 휴대폰의 tinykey 앱 안에만 저장돼요. 클라우드 백업에도 넣지 않고, 녹음은 저장하지 않아요.") {
+        Section("기록", "기록은 이 휴대폰의 tinykey 앱 안에만 저장돼요. 클라우드 백업에도 넣지 않고, 녹음은 저장하지 않아요. 복사한 글의 기록은 키보드의 붙여넣기 버튼을 꾹 누르면 보고 지울 수 있어요.") {
             Toggle("받아쓰기 기록 저장", Store.saveHistory) { Store.saveHistory = it }
             Item("기록 모두 지우기", color = Danger, enabled = Store.history.isNotEmpty()) { confirm = true }
         }

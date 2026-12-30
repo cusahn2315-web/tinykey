@@ -37,14 +37,13 @@ sealed interface Key {
     data class Page(val page: KeyLayout.Page) : Key
     data object Shift : Key
     data object Delete : Key
-    data object Globe : Key
     data object Hangul : Key
     data object Space : Key
     data object Enter : Key
 }
 
 /** The keys of one page for a given size, in dp. Every point belongs to a key: there are no dead gaps. */
-class KeyLayout(page: Page, val width: Double, val height: Double, globe: Boolean, offsets: Map<Char, Pt> = emptyMap()) {
+class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<Char, Pt> = emptyMap()) {
     enum class Page { LETTERS, NUMBERS, SYMBOLS }
 
     /** [base]: the plain, unfitted cell, gaps included; [middle]: where taps are expected. */
@@ -63,8 +62,7 @@ class KeyLayout(page: Page, val width: Double, val height: Double, globe: Boolea
     init {
         fun chars(s: String, w: Double = 1.0) = s.map { Key.Char(it) to w }
         val letters = page == Page.LETTERS
-        val left = listOfNotNull(Key.Page(if (letters) Page.NUMBERS else Page.LETTERS) to 1.35,
-                                 if (globe) Key.Globe to 1.1 else null, Key.Hangul to 1.25)
+        val left = listOf(Key.Page(if (letters) Page.NUMBERS else Page.LETTERS) to 1.35, Key.Hangul to 1.25)
         val plan: List<List<Pair<Key, Double>>> = when (page) {               // widths in letter cells
             Page.LETTERS -> listOf(chars("qwertyuiop"), chars("asdfghjkl"),
                                    listOf(Key.Shift to 1.5) + chars("zxcvbnm") + (Key.Delete to 1.5))

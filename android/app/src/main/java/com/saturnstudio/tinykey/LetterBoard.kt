@@ -31,7 +31,6 @@ class LetterBoard(context: Context) : View(context) {
         val hangul: Boolean = true,
         val shift: Typer.Shift = Typer.Shift.OFF,
         val returnLabel: String? = null,
-        val globe: Boolean = false,
         val dark: Boolean = true,
         val secret: Boolean = false,             // a password: no enlarged letters
         val target: Char? = null,                // practice: the key to hit
@@ -40,7 +39,8 @@ class LetterBoard(context: Context) : View(context) {
     /** The key, and for a letter where in it the finger landed (key sizes from its middle; null after sliding). */
     var onKey: (Key, Pt?) -> Unit = { _, _ -> }
     var onCursor: (Int) -> Unit = {}
-    var onGlobeHeld: () -> Unit = {}
+    /** For another keyboard. [switched]: the language has just changed, because the finger came down. */
+    var onHangulHeld: (switched: Boolean) -> Unit = {}
     var look = Look()
         set(v) { if (field != v) { field = v; relayout() } }
 
@@ -50,7 +50,7 @@ class LetterBoard(context: Context) : View(context) {
     private class Press(val finger: Int, var key: Key, val start: Pt, var x: Double, var slid: Boolean = false)
 
     private val presses = mutableListOf<Press>()
-    private var layout = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 208.0, false)
+    private var layout = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 208.0)
     private var faces = mapOf<Key, Path>()
     private var offsets = mapOf<Char, Pt>()
     private var goal = mapOf<Char, Pt>()
@@ -98,10 +98,16 @@ class LetterBoard(context: Context) : View(context) {
 
     private fun relayout() {
         if (width == 0 || height == 0) return
-        layout = KeyLayout(look.page, width / density.toDouble(), height / density.toDouble(), look.globe, if (plain) emptyMap() else offsets)
+        layout = KeyLayout(look.page, width / density.toDouble(), height / density.toDouble(), if (plain) emptyMap() else offsets)
         faces = layout.rows.flatten().associate { it.key to rounded(it.corners, 8.5) }
         spoken.invalidateRoot()
         invalidate()
+    }
+
+    /** Where a key is drawn, in pixels. */
+    fun place(key: Key, into: Rect) {
+        val c = layout.cell(key)?.corners ?: return
+        into.set(dp(c.minOf { it.x }).toInt(), dp(c.minOf { it.y }).toInt(), dp(c.maxOf { it.x }).toInt(), dp(c.maxOf { it.y }).toInt())
     }
 
     // touches
@@ -133,8 +139,11 @@ class LetterBoard(context: Context) : View(context) {
         when (cell.key) {
             is Key.Delete -> { onKey(cell.key, null); repeatDelete(400) }
             is Key.Space -> after(350) { if (press in presses) { cursorX = press.x; invalidate() } }
-            is Key.Globe -> after(500) { if (presses.remove(press)) { onGlobeHeld(); invalidate() } }
-            is Key.Shift, is Key.Page, is Key.Hangul -> onKey(cell.key, null)
+            is Key.Hangul -> {
+                onKey(cell.key, null)
+                after(500) { if (presses.remove(press)) { onHangulHeld(true); invalidate() } }
+            }
+            is Key.Shift, is Key.Page -> onKey(cell.key, null)
             is Key.Char, is Key.Enter -> {}              // when the finger lifts
         }
     }
@@ -158,8 +167,8 @@ class LetterBoard(context: Context) : View(context) {
         when (press.key) {
             is Key.Char -> send(press)
             is Key.Space -> { if (cursorX == null) onKey(Key.Space, null); cursorX = null; timer.removeCallbacksAndMessages(null) }
-            is Key.Delete -> timer.removeCallbacksAndMessages(null)
-            is Key.Globe, is Key.Enter -> {
+            is Key.Delete, is Key.Hangul -> timer.removeCallbacksAndMessages(null)
+            is Key.Enter -> {
                 timer.removeCallbacksAndMessages(null)
                 if (layout.cell(p).key == press.key) onKey(press.key, null)
             }
@@ -219,7 +228,6 @@ class LetterBoard(context: Context) : View(context) {
             Typer.Shift.LOCK -> R.drawable.ic_shift_lock
         }
         is Key.Delete -> R.drawable.ic_backspace
-        is Key.Globe -> R.drawable.ic_globe
         else -> R.drawable.ic_return
     }
 
@@ -250,18 +258,25 @@ class LetterBoard(context: Context) : View(context) {
             val x = (cell.corners.sumOf { it.x } / 4).toFloat()
             val y = (cell.corners.sumOf { it.y } / 4).toFloat()
             val s = title(key)
+            if (key is Key.Hangul) icon(c, R.drawable.ic_globe, cell.right.toFloat() - 10.5f, cell.top.toFloat() + 12.5f, 4.5f, ink.alpha(0.55))      // hold for the keyboards
             if (s != null) {
                 write(c, s, x, y, if (key is Key.Char) 23f else 15f, ink, key is Key.Enter)
             } else {
-                val id = icon(key)
-                icons.getOrPut(id) { context.getDrawable(id)?.mutate() }?.apply {
-                    setTint(ink)
-                    setBounds((x - 11.5f).toInt(), (y - 11.5f).toInt(), (x + 11.5f).toInt(), (y + 11.5f).toInt())
-                    draw(c)
-                }
+                icon(c, icon(key), x, y, 11.5f, ink)
             }
         }
         (presses.lastOrNull()?.key as? Key.Char)?.let { bubble(c, it) }
+        c.restore()
+    }
+
+    private fun icon(c: Canvas, id: Int, x: Float, y: Float, half: Float, color: Int) {
+        val d = icons.getOrPut(id) { context.getDrawable(id)?.mutate() } ?: return
+        d.setTint(color)
+        d.setBounds(0, 0, d.intrinsicWidth, d.intrinsicHeight)
+        c.save()
+        c.translate(x - half, y - half)
+        c.scale(2 * half / d.intrinsicWidth, 2 * half / d.intrinsicHeight)
+        d.draw(c)
         c.restore()
     }
 
@@ -322,19 +337,20 @@ class LetterBoard(context: Context) : View(context) {
                 null -> ""
                 is Key.Shift -> "시프트"
                 is Key.Delete -> "지우기"
-                is Key.Globe -> "다음 키보드"
                 is Key.Hangul -> "한영 전환"
                 is Key.Enter -> look.returnLabel ?: "줄바꿈"
                 else -> title(key)
             }
             node.isTextEntryKey = true
             node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
+            if (cell?.key == Key.Hangul) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, "키보드 목록"))
             @Suppress("DEPRECATION")
             node.setBoundsInParent(if (cell == null) Rect(0, 0, 1, 1)
                 else Rect(dp(cell.left).toInt(), dp(cell.top).toInt(), dp(cell.right).toInt(), dp(cell.bottom).toInt()))
         }
 
         override fun onPerformActionForVirtualView(id: Int, action: Int, arguments: Bundle?): Boolean {
+            if (action == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK && cells.getOrNull(id)?.key == Key.Hangul) { onHangulHeld(false); return true }
             if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false
             onKey(cells.getOrNull(id)?.key ?: return false, null)
             return true
