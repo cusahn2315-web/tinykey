@@ -253,7 +253,7 @@ private fun HistoryRow(item: Dictation, modifier: Modifier, copy: (String) -> Un
 
 private val Danger = Color(0xFFFF6B70)
 
-private const val CHEONJIIN_HELP = """
+private val CHEONJIIN_HELP = """
 자음 키 — 짧은 사이에 이어 누르면 바뀜
 ㄱㅋ: ㄱ → ㅋ → ㄲ
 ㄴㄹ: ㄴ → ㄹ
