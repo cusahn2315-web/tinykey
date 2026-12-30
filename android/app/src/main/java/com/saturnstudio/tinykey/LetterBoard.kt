@@ -21,6 +21,9 @@ import androidx.customview.widget.ExploreByTouchHelper
 import kotlin.math.abs
 import kotlin.math.hypot
 
+/** A key that types a letter: a 두벌식·English letter key, or a 천지인 consonant or vowel key. */
+private val Key.isLetter: Boolean get() = this is Key.Char || this is Key.Consonant || this is Key.Vowel
+
 /**
  * Draws all letter keys and follows every finger, so that two thumbs can overlap. A letter counts when the finger lifts
  * or the next one lands; until then it can slide to another key. Everything is measured in dp.
@@ -34,6 +37,7 @@ class LetterBoard(context: Context) : View(context) {
         val dark: Boolean = true,
         val secret: Boolean = false,             // a password: no enlarged letters
         val target: Char? = null,                // practice: the key to hit
+        val cheonjiin: Boolean = false,          // 천지인 10키 자판 (한글일 때)
     )
 
     /** The key, and for a letter where in it the finger landed (key sizes from its middle; null after sliding). */
@@ -98,7 +102,9 @@ class LetterBoard(context: Context) : View(context) {
 
     private fun relayout() {
         if (width == 0 || height == 0) return
-        layout = KeyLayout(look.page, width / density.toDouble(), height / density.toDouble(), if (plain) emptyMap() else offsets)
+        val tenKeys = look.cheonjiin && look.hangul && look.page == KeyLayout.Page.LETTERS
+        // 천지인 키는 손에 맞춰 옮기지 않는다: 세 칸을 꽉 채워야 손가락이 헷갈리지 않는다.
+        layout = KeyLayout(look.page, width / density.toDouble(), height / density.toDouble(), if (plain || tenKeys) emptyMap() else offsets, tenKeys)
         faces = layout.rows.flatten().associate { it.key to rounded(it.corners, 8.5) }
         spoken.invalidateRoot()
         invalidate()
@@ -144,7 +150,7 @@ class LetterBoard(context: Context) : View(context) {
                 after(500) { if (presses.remove(press)) { onHangulHeld(true); invalidate() } }
             }
             is Key.Shift, is Key.Page -> onKey(cell.key, null)
-            is Key.Char, is Key.Enter -> {}              // when the finger lifts
+            is Key.Char, is Key.Consonant, is Key.Vowel, is Key.Enter -> {}              // when the finger lifts
         }
     }
 
@@ -155,9 +161,9 @@ class LetterBoard(context: Context) : View(context) {
         if (x != null && press.key == Key.Space) {
             val steps = ((p.x - x) / 9).toInt()
             if (steps != 0) { cursorX = x + steps * 9; onCursor(steps) }
-        } else if (press.key is Key.Char && hypot(p.x - press.start.x, p.y - press.start.y) > layout.unitWidth * 0.45) {
+        } else if (press.key.isLetter && hypot(p.x - press.start.x, p.y - press.start.y) > layout.unitWidth * 0.45) {
             val key = layout.cell(p).key
-            if (key is Key.Char && key != press.key) { press.key = key; press.slid = true }
+            if (key.isLetter && key != press.key) { press.key = key; press.slid = true }
         }
     }
 
@@ -165,7 +171,7 @@ class LetterBoard(context: Context) : View(context) {
         val press = presses.firstOrNull { it.finger == finger } ?: return
         presses -= press
         when (press.key) {
-            is Key.Char -> send(press)
+            is Key.Char, is Key.Consonant, is Key.Vowel -> send(press)
             is Key.Space -> { if (cursorX == null) onKey(Key.Space, null); cursorX = null; timer.removeCallbacksAndMessages(null) }
             is Key.Delete, is Key.Hangul -> timer.removeCallbacksAndMessages(null)
             is Key.Enter -> {
@@ -177,7 +183,7 @@ class LetterBoard(context: Context) : View(context) {
     }
 
     private fun settle() {
-        val letters = presses.filter { it.key is Key.Char }
+        val letters = presses.filter { it.key.isLetter }
         presses -= letters.toSet()
         letters.forEach(::send)
     }
@@ -210,6 +216,8 @@ class LetterBoard(context: Context) : View(context) {
             look.hangul -> Hangul.jamo(key.c, look.shift != Typer.Shift.OFF).toString()
             else -> if (look.shift == Typer.Shift.OFF) key.c.toString() else key.c.uppercase()
         }
+        is Key.Consonant -> key.key.label
+        is Key.Vowel -> key.stroke.c.toString()
         is Key.Page -> when (key.page) {
             KeyLayout.Page.LETTERS -> if (look.hangul) "가나다" else "ABC"
             KeyLayout.Page.NUMBERS -> "123"
@@ -242,6 +250,7 @@ class LetterBoard(context: Context) : View(context) {
             var ink = palette.label
             when {
                 key is Key.Char -> { fill = palette.key; if (key.c == look.target && look.target != null) { fill = Theme.MINT; ink = Theme.INK } }
+                key is Key.Consonant || key is Key.Vowel -> fill = palette.key
                 key is Key.Space -> fill = if (down) palette.special else palette.key
                 key is Key.Shift && look.shift != Typer.Shift.OFF -> { fill = if (look.dark) Color.WHITE else palette.key; ink = Color.BLACK }
                 key is Key.Enter && look.returnLabel != null -> { fill = if (down) Theme.BLUE.alpha(0.7) else Theme.BLUE; ink = Color.WHITE }
@@ -260,12 +269,18 @@ class LetterBoard(context: Context) : View(context) {
             val s = title(key)
             if (key is Key.Hangul) icon(c, R.drawable.ic_globe, cell.right.toFloat() - 10.5f, cell.top.toFloat() + 12.5f, 4.5f, ink.alpha(0.55))      // hold for the keyboards
             if (s != null) {
-                write(c, s, x, y, if (key is Key.Char) 23f else 15f, ink, key is Key.Enter)
+                val size = when (key) {
+                    is Key.Char -> 23f
+                    is Key.Consonant -> 21f
+                    is Key.Vowel -> 24f
+                    else -> 15f
+                }
+                write(c, s, x, y, size, ink, key is Key.Enter || key is Key.Consonant || key is Key.Vowel)
             } else {
                 icon(c, icon(key), x, y, 11.5f, ink)
             }
         }
-        (presses.lastOrNull()?.key as? Key.Char)?.let { bubble(c, it) }
+        presses.lastOrNull()?.key?.takeIf { it.isLetter }?.let { bubble(c, it) }
         c.restore()
     }
 
@@ -288,7 +303,7 @@ class LetterBoard(context: Context) : View(context) {
     }
 
     /** The enlarged letter above the finger. It reaches over what is above the board. */
-    private fun bubble(c: Canvas, key: Key.Char) {
+    private fun bubble(c: Canvas, key: Key) {
         if (look.secret) return
         val cell = layout.cell(key) ?: return
         val left = (cell.middle.x - 25).coerceIn(2.0, layout.width - 52).toFloat()
@@ -297,7 +312,8 @@ class LetterBoard(context: Context) : View(context) {
         paint.setShadowLayer(4f, 0f, 1f, 0x40000000)
         c.drawRoundRect(left, top, left + 50, top + 54, 12f, 12f, paint)
         paint.clearShadowLayer()
-        write(c, title(key) ?: "", left + 25, top + 27, 32f, if (look.dark) Color.WHITE else Color.BLACK)
+        val size = when (key) { is Key.Consonant -> 18f; is Key.Vowel -> 30f; else -> 32f }
+        write(c, title(key) ?: "", left + 25, top + 27, size, if (look.dark) Color.WHITE else Color.BLACK)
     }
 
     private fun rounded(c: List<Pt>, radius: Double): Path {

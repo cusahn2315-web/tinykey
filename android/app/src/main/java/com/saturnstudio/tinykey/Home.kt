@@ -128,7 +128,7 @@ fun Home(app: AppState) {
 private fun Header(settings: () -> Unit) =
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         LogoMark(32.dp)
-        T("tinykey", 26, Modifier.weight(1f), FontWeight.Bold)
+        T("tinykey 천지인", 26, Modifier.weight(1f), FontWeight.Bold)
         Box(Modifier.size(44.dp).clip(CircleShape).background(Ink2).border(1.dp, Line, CircleShape).clickable(role = Role.Button, onClick = settings), Alignment.Center) {
             Glyph(R.drawable.ic_settings, 21, tint = Color.White.copy(alpha = .85f), spoken = "설정")
         }
@@ -253,6 +253,33 @@ private fun HistoryRow(item: Dictation, modifier: Modifier, copy: (String) -> Un
 
 private val Danger = Color(0xFFFF6B70)
 
+private const val CHEONJIIN_HELP = """
+자음 키 — 짧은 사이에 이어 누르면 바뀜
+ㄱㅋ: ㄱ → ㅋ → ㄲ
+ㄴㄹ: ㄴ → ㄹ
+ㄷㅌ: ㄷ → ㅌ → ㄸ
+ㅂㅍ: ㅂ → ㅍ → ㅃ
+ㅅㅎ: ㅅ → ㅎ → ㅆ
+ㅈㅊ: ㅈ → ㅊ → ㅉ
+ㅇㅁ: ㅇ → ㅁ
+
+모음 — ㅣ ㆍ ㅡ 순서
+ㅏ ㅣㆍ   ㅑ ㅣㆍㆍ   ㅓ ㆍㅣ   ㅕ ㆍㆍㅣ
+ㅗ ㆍㅡ   ㅛ ㆍㆍㅡ   ㅜ ㅡㆍ   ㅠ ㅡㆍㆍ
+ㅡ ㅡ   ㅣ ㅣ
+ㅐ ㅣㆍㅣ   ㅒ ㅣㆍㆍㅣ   ㅔ ㆍㅣㅣ   ㅖ ㆍㆍㅣㅣ
+ㅚ ㆍㅡㅣ   ㅘ ㆍㅡㅣㆍ   ㅙ ㆍㅡㅣㆍㅣ
+ㅟ ㅡㆍㅣ   ㅝ ㅡㆍㆍㅣ   ㅞ ㅡㆍㆍㅣㅣ
+ㅢ ㅡㅣ
+
+받침 — 모음 다음에 자음 키. 겹받침은 이어서
+값: ㄱ → ㅣㆍ → ㅂ → ㅅ
+닭: ㄷ → ㅣㆍ → ㄴ → ㄴ → ㄱ
+
+지우기(⌫) — 누른 키를 하나씩 되감기
+가기 → 각 → 가 → 기 → ㄱ
+""".trimIndent()
+
 private fun ago(date: Long): String =
     if (System.currentTimeMillis() - date < 60_000) "방금" else DateUtils.getRelativeTimeSpanString(date).toString()
 
@@ -285,6 +312,7 @@ private fun Settings(app: AppState, practice: () -> Unit, back: () -> Unit) {
     var license by remember { mutableStateOf<Pair<String, String>?>(null) }      // title, file
     var confirm by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var help by remember { mutableStateOf(false) }
     license?.let { (title, file) ->
         Titled(title, { license = null }) {
             val text = remember(file) { context.assets.open(file).bufferedReader().readText() }
@@ -304,7 +332,11 @@ private fun Settings(app: AppState, practice: () -> Unit, back: () -> Unit) {
             Toggle("받아쓰기 기록 저장", Store.saveHistory) { Store.saveHistory = it }
             Item("기록 모두 지우기", color = Danger, enabled = Store.history.isNotEmpty()) { confirm = true }
         }
-        Section("글자 자판", "다시 맞출 때마다 다른 문장이 나와요. 평소에 칠 때도 조금씩 배워요. 키마다 누른 자리의 평균만 이 휴대폰에 저장하고, 무엇을 썼는지는 저장하지 않아요.") {
+        Section("한글 자판", "천지인은 ㅣ·ㆍ·ㅡ 세 획과 일곱 자음 키로 치는 10키 자판이에요. 끄면 두벌식 쿼티로 돌아가요. 영문과 숫자·기호는 어느 쪽이든 그대로예요.") {
+            Toggle("천지인 자판 (10키)", Store.cheonjiin) { Store.cheonjiin = it }
+            Item("천지인 입력표 보기", color = Mint) { help = true }
+        }
+        Section("글자 자판", "다시 맞출 때마다 다른 문장이 나와요. 평소에 칠 때도 조금씩 배워요. 키마다 누른 자리의 평균만 이 휴대폰에 저장하고, 무엇을 썼는지는 저장하지 않아요. 두벌식·영문 쿼티에서 쓰여요.") {
             Toggle("키를 내 손에 맞추기", Store.fitKeys) { Store.fitKeys = it }
             Item("손에 다시 맞추기", color = Mint, onClick = practice)
             Item("원래 모양으로 되돌리기", color = Danger, enabled = listOf(false, true).any { Store.touchFit(it).taps > 0 }) {
@@ -334,6 +366,12 @@ private fun Settings(app: AppState, practice: () -> Unit, back: () -> Unit) {
         confirmButton = { TextButton({ Store.clearHistory(); confirm = false }) { T("모두 지우기", 15, weight = FontWeight.SemiBold, color = Danger) } },
         dismissButton = { TextButton({ confirm = false }) { T("취소", 15) } },
         title = { T("기록을 모두 지울까요?", 18, weight = FontWeight.SemiBold) },
+    )
+    if (help) AlertDialog(
+        { help = false },
+        confirmButton = { TextButton({ help = false }) { T("닫기", 15, weight = FontWeight.SemiBold, color = Mint) } },
+        title = { T("천지인 입력표", 18, weight = FontWeight.SemiBold) },
+        text = { SelectionContainer { Text(CHEONJIIN_HELP, color = Color.White.copy(alpha = .82f), fontSize = 13.sp, lineHeight = 19.sp) } },
     )
 }
 

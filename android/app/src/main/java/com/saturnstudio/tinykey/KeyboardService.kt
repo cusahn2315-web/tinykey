@@ -175,9 +175,10 @@ class KeyboardService : InputMethodService(), KeyboardActions {
     }
 
     private fun refresh() {
+        if (typer.cheonjiin != Store.cheonjiin) { typer.finish(); typer.cheonjiin = Store.cheonjiin }
         if (bubbleFor != null && bubbleFor != letters) { putBubbleAway(); bringBubble() }       // the other face has its own
         face?.show(KeyboardFace.Look(talk.state, Store.lang, letters, typer.hangul, typer.shift, returnLabel(), secret, offsets, bubble,
-                                     paste = !locked, copies = if (copies) Store.copies else null))
+                                     paste = !locked, copies = if (copies) Store.copies else null, cheonjiin = Store.cheonjiin))
     }
 
     // talking
@@ -231,6 +232,8 @@ class KeyboardService : InputMethodService(), KeyboardActions {
         })
         when (key) {
             is Key.Char -> if (key.c in 'a'..'z') typer.letter(key.c, at) else typer.symbol(key.c.toString())
+            is Key.Consonant -> typer.consonant(key.key)
+            is Key.Vowel -> typer.stroke(key.stroke)
             is Key.Space -> typer.space()
             is Key.Enter -> enter()
             is Key.Delete -> typer.backspace()

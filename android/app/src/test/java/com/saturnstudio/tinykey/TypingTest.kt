@@ -146,6 +146,28 @@ class KeyLayoutTest {
     }
 
     @Test fun wildTapsAreIgnored() = assertEquals(0, TouchFit().with('a', Pt(1.5, 0.0)).taps)
+
+    @Test fun cheonjiinBoardCoversEveryPoint() {
+        val layout = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 248.0, emptyMap(), cheonjiin = true)
+        assertEquals(5, layout.rows.size)
+        for (cell in layout.rows.flatten()) assertEquals(cell.key, layout.cell(cell.middle).key)
+        for (x in -5..395 step 5) for (y in -5..255 step 5) layout.cell(Pt(x.toDouble(), y.toDouble()))
+        val keys = layout.rows.flatten().map { it.key }.toSet()
+        assertEquals(15, layout.rows.sumOf { it.size })
+        assertTrue(keys.containsAll(listOf(Key.Vowel(Cheonjiin.Stroke.I), Key.Vowel(Cheonjiin.Stroke.DOT), Key.Vowel(Cheonjiin.Stroke.EU))))
+        for (c in Cheonjiin.Consonant.entries) assertTrue(keys.contains(Key.Consonant(c)))
+        assertTrue(keys.containsAll(listOf(Key.Hangul, Key.Delete, Key.Space, Key.Enter, Key.Page(KeyLayout.Page.NUMBERS))))
+    }
+
+    @Test fun cheonjiinBoardIsOnlyForKoreanLetters() {
+        // 숫자·기호 쪽은 네 줄 쿼티 모양을 그대로 쓴다.
+        val numbers = KeyLayout(KeyLayout.Page.NUMBERS, 390.0, 248.0, emptyMap(), cheonjiin = true)
+        assertEquals(4, numbers.rows.size)
+        // 천지인이 꺼져 있으면 글자 자판도 쿼티다.
+        val qwerty = KeyLayout(KeyLayout.Page.LETTERS, 390.0, 248.0)
+        assertEquals(4, qwerty.rows.size)
+        assertEquals(Key.Char('q'), qwerty.rows[0][0].key)
+    }
 }
 
 class LoudnessTest {

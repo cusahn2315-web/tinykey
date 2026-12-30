@@ -131,6 +131,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         val bubble: Tip? = null,
         val paste: Boolean = true,
         val copies: List<String>? = null,        // shown instead of the keys
+        val cheonjiin: Boolean = false,          // 한글을 천지인 10키로 친다
     )
 
     private val palette = Palette.of(context.resources.configuration.isNight)
@@ -311,7 +312,12 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val sideways = resources.configuration.phoneSideways
         val big = look?.letters != true && look?.copies == null
-        val h = if (big) (if (sideways) 190 else 226) else if (sideways) 208 else 264
+        // 천지인 자판은 다섯 줄이라 글자 자판을 조금 더 높게 잡는다.
+        val h = when {
+            big -> if (sideways) 190 else 226
+            look?.cheonjiin == true -> if (sideways) 240 else 300
+            else -> if (sideways) 208 else 264
+        }
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(dp(h).toInt() + headroom + bottomInset, MeasureSpec.EXACTLY))
     }
 
@@ -331,7 +337,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         enter.accent = new.returnLabel != null
         enter.contentDescription = new.returnLabel ?: "줄바꿈"
         for (key in listOf(bigPaste, slimPaste)) key.visibility = if (new.paste) VISIBLE else GONE
-        if (old == null || old.letters != new.letters || (old.copies == null) != (new.copies == null)) {
+        if (old == null || old.letters != new.letters || old.cheonjiin != new.cheonjiin || (old.copies == null) != (new.copies == null)) {
             talkFace.visibility = if (new.copies == null && !new.letters) VISIBLE else INVISIBLE
             lettersFace.visibility = if (new.copies == null && new.letters) VISIBLE else INVISIBLE
             copiesFace.visibility = if (new.copies != null) VISIBLE else INVISIBLE
@@ -377,7 +383,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
 
     private fun refreshBoard() {
         val l = look ?: return
-        board.look = LetterBoard.Look(page, l.hangul, l.shift, l.returnLabel, palette.dark, l.secret)
+        board.look = LetterBoard.Look(page, l.hangul, l.shift, l.returnLabel, palette.dark, l.secret, cheonjiin = l.cheonjiin)
         board.fit(l.offsets)
     }
 

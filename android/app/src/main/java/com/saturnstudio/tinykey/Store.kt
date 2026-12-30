@@ -113,6 +113,9 @@ object Store {
     /** ... for Korean. */
     var hangul by flag("hangul", true)
 
+    /** 한글을 천지인(10키) 자판으로 친다. English는 그대로 쿼티. */
+    var cheonjiin by observedFlag("cheonjiin", true)
+
     /** How many more times a bubble is shown. */
     fun hints(tip: Tip) = prefs.getInt(tip.key, 5)
     fun setHints(tip: Tip, n: Int) { prefs.edit().putInt(tip.key, n).apply() }
@@ -135,14 +138,14 @@ object Store {
         operator fun setValue(s: Store, p: Any?, v: Boolean) { s.prefs.edit().putBoolean(name, v).apply() }
     }
 
-    private class ObservedFlag(val name: String) {
-        private val state by lazy { mutableStateOf(prefs.getBoolean(name, false)) }
+    private class ObservedFlag(val name: String, val default: Boolean = false) {
+        private val state by lazy { mutableStateOf(prefs.getBoolean(name, default)) }
         operator fun getValue(s: Store, p: Any?) = state.value
         operator fun setValue(s: Store, p: Any?, v: Boolean) { state.value = v; prefs.edit().putBoolean(name, v).apply() }
     }
 
     private fun flag(name: String, default: Boolean) = Flag(name, default)
-    private fun observedFlag(name: String) = ObservedFlag(name)
+    private fun observedFlag(name: String, default: Boolean = false) = ObservedFlag(name, default)
 
     // where the thumbs land
 

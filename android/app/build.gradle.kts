@@ -17,11 +17,12 @@ android {
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
-        applicationId = "com.saturnstudio.tinykey"
+        // 천지인 포크는 Play 스토어의 tinykey와 같이 설치될 수 있게 패키지 이름을 따로 쓴다.
+        applicationId = "com.saturnstudio.tinykey.cheonjiin"
         minSdk = 28
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.1.3"
+        versionCode = 10
+        versionName = "0.1.3-cheonjiin.1"
         ndk { abiFilters += "arm64-v8a" }          // tinyasr is built for 64-bit ARM only
         externalNativeBuild { cmake { arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON" } }
     }

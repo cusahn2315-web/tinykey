@@ -1,3 +1,4 @@
 <resources>
+    <string name="app_name">tinykey 천지인</string>
     <string name="subtype">한국어·English</string>
 </resources>

@@ -1,5 +1,8 @@
 # tinykey
 
+> **천지인 포크 (`cusahn2315-web/tinykey`)** — 안드로이드 앱에 천지인(10키) 한글 자판을 더한 개인용 포크입니다. Play 스토어의 tinykey와 같이 설치할 수 있게 패키지 이름이 `com.saturnstudio.tinykey.cheonjiin`, 앱 이름이 `tinykey 천지인`이고, 설정 → 한글 자판에서 천지인과 두벌식을 오가요. 영문·숫자·기호는 그대로 쿼티입니다. 원본과 같이 GNU GPL v3.0 이상 라이선스를 따릅니다.
+> APK는 GitHub Actions(`.github/workflows/android-apk.yml`)가 만들어 `tinykey-cheonjiin-debug-apk` artifact로 올립니다. 천지인 조합은 `android/app/src/main/java/com/saturnstudio/tinykey/Cheonjiin.kt`, 테스트는 `android/app/src/test/java/com/saturnstudio/tinykey/CheonjiinTest.kt`.
+
 말로 쓰고, 손에 맞춰 치는 키보드. iPhone(iOS 18 이상)과 안드로이드(9 이상, arm64)에서 씁니다.
 
 <p>

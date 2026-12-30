@@ -35,6 +35,10 @@ data class TouchFit(val spots: Map<Char, Spot> = emptyMap()) {
 sealed interface Key {
     data class Char(val c: kotlin.Char) : Key
     data class Page(val page: KeyLayout.Page) : Key
+    /** 천지인 자음 키 (ㄱㅋ, ㄴㄹ …). 이어 누르면 다음 자음으로 바뀐다. */
+    data class Consonant(val key: Cheonjiin.Consonant) : Key
+    /** 천지인 모음 획 (ㅣ ㆍ ㅡ). */
+    data class Vowel(val stroke: Cheonjiin.Stroke) : Key
     data object Shift : Key
     data object Delete : Key
     data object Hangul : Key
@@ -43,7 +47,7 @@ sealed interface Key {
 }
 
 /** The keys of one page for a given size, in dp. Every point belongs to a key: there are no dead gaps. */
-class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<Char, Pt> = emptyMap()) {
+class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<Char, Pt> = emptyMap(), cheonjiin: Boolean = false) {
     enum class Page { LETTERS, NUMBERS, SYMBOLS }
 
     /** [base]: the plain, unfitted cell, gaps included; [middle]: where taps are expected. */
@@ -56,21 +60,32 @@ class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<
     }
 
     val unitWidth = width / 10                    // one letter cell
-    val unitHeight = height / 4
+    val unitHeight: Double
     val rows: List<List<Cell>>
 
     init {
         fun chars(s: String, w: Double = 1.0) = s.map { Key.Char(it) to w }
+        fun third(vararg keys: Key) = keys.map { it to 10.0 / 3 }
         val letters = page == Page.LETTERS
         val left = listOf(Key.Page(if (letters) Page.NUMBERS else Page.LETTERS) to 1.35, Key.Hangul to 1.25)
-        val plan: List<List<Pair<Key, Double>>> = when (page) {               // widths in letter cells
-            Page.LETTERS -> listOf(chars("qwertyuiop"), chars("asdfghjkl"),
-                                   listOf(Key.Shift to 1.5) + chars("zxcvbnm") + (Key.Delete to 1.5))
-            Page.NUMBERS -> listOf(chars("1234567890"), chars("-/:;()₩&@\""),
-                                   listOf(Key.Page(Page.SYMBOLS) to 1.5) + chars(".,?!'", 1.4) + (Key.Delete to 1.5))
-            Page.SYMBOLS -> listOf(chars("[]{}#%^*+="), chars("_\\|~<>€£¥•"),
-                                   listOf(Key.Page(Page.NUMBERS) to 1.5) + chars(".,?!'", 1.4) + (Key.Delete to 1.5))
-        } + listOf(left + (Key.Space to 10 - 2.1 - left.sumOf { it.second }) + (Key.Enter to 2.1))
+        val bottom = left + (Key.Space to 10 - 2.1 - left.sumOf { it.second }) + (Key.Enter to 2.1)
+        val plan: List<List<Pair<Key, Double>>> = when {               // widths in letter cells
+            // 천지인: ㅣ ㆍ ㅡ 세 획, 자음 일곱 키, 그 아래 한/영 · ㅇㅁ · 지우기와 숫자 · 띄어쓰기 · 줄바꿈.
+            letters && cheonjiin -> listOf(
+                third(Key.Vowel(Cheonjiin.Stroke.I), Key.Vowel(Cheonjiin.Stroke.DOT), Key.Vowel(Cheonjiin.Stroke.EU)),
+                third(Key.Consonant(Cheonjiin.Consonant.G), Key.Consonant(Cheonjiin.Consonant.N), Key.Consonant(Cheonjiin.Consonant.D)),
+                third(Key.Consonant(Cheonjiin.Consonant.B), Key.Consonant(Cheonjiin.Consonant.S), Key.Consonant(Cheonjiin.Consonant.J)),
+                third(Key.Hangul, Key.Consonant(Cheonjiin.Consonant.O), Key.Delete),
+                listOf(Key.Page(Page.NUMBERS) to 1.5, Key.Space to 6.3, Key.Enter to 2.2),
+            )
+            letters -> listOf(chars("qwertyuiop"), chars("asdfghjkl"),
+                                   listOf(Key.Shift to 1.5) + chars("zxcvbnm") + (Key.Delete to 1.5), bottom)
+            page == Page.NUMBERS -> listOf(chars("1234567890"), chars("-/:;()₩&@\""),
+                                   listOf(Key.Page(Page.SYMBOLS) to 1.5) + chars(".,?!'", 1.4) + (Key.Delete to 1.5), bottom)
+            else -> listOf(chars("[]{}#%^*+="), chars("_\\|~<>€£¥•"),
+                                   listOf(Key.Page(Page.NUMBERS) to 1.5) + chars(".,?!'", 1.4) + (Key.Delete to 1.5), bottom)
+        }
+        unitHeight = height / plan.size
 
         rows = plan.mapIndexed { r, row ->
             var x = (10 - row.sumOf { it.second }) / 2 * unitWidth
@@ -89,7 +104,7 @@ class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<
     }
 
     fun cell(at: Pt): Cell {
-        val r = (3 downTo 1).firstOrNull { at.y >= edge(it, at.x) } ?: 0
+        val r = (rows.size - 1 downTo 1).firstOrNull { at.y >= edge(it, at.x) } ?: 0
         return rows[r][(0 until rows[r].size - 1).count { at.x > side(r, it, at.y) }]
     }
 
@@ -103,7 +118,7 @@ class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<
     /** The border above row r at x: halfway between the expected taps of the rows on both sides. */
     private fun edge(r: Int, x: Double): Double {
         val y = r * unitHeight
-        if (r != 1 && r != 2) return y            // the outer edge, and the bottom row, stay put
+        if (r <= 0 || r >= rows.size - 1) return y            // the outer edge, and the bottom row, stay put
         return y + (shift(r - 1, x) + shift(r, x)) / 2
     }
 

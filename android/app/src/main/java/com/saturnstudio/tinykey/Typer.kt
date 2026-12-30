@@ -26,6 +26,7 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
     enum class Shift { OFF, ON, LOCK }
 
     var hangul = true
+    var cheonjiin = false                // 한글을 천지인 10키로 친다 (English는 그대로 쿼티)
     var capitals = true                  // the field wants sentences to start with a capital
     var learning = true
     var shift = Shift.OFF
@@ -34,6 +35,7 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
     private var fitChanged = false
 
     private var jamo = listOf<Char>()    // the syllable being composed
+    private val cheon = Cheonjiin.Engine()  // 천지인으로 치는 동안의 조합
     private var composed = ""            // ... as it stands in the text
     private var editedAt = LONG_AGO
     private var spaceAt = LONG_AGO
@@ -46,7 +48,7 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
     private var lastTap: Tap? = null
     private var regretted: Tap? = null
 
-    val composing get() = jamo.isNotEmpty()
+    val composing get() = cheon.composing || jamo.isNotEmpty()
 
     // keys
 
@@ -61,6 +63,22 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
             insert(if (shift == Shift.OFF) key.toString() else key.uppercase())
         }
         if (shift == Shift.ON) { shift = Shift.OFF; autoShift = false }
+    }
+
+    /** 천지인 자음 키. 짧은 사이에 이어 누르면 그 키의 다음 자음으로 바뀐다. */
+    fun consonant(key: Cheonjiin.Consonant) {
+        if (!cheonjiin || !hangul) return
+        dropStaleComposition()
+        cheon.consonant(key, now())
+        writeCheonjiin()
+    }
+
+    /** 천지인 모음 획 (ㅣ ㆍ ㅡ). */
+    fun stroke(stroke: Cheonjiin.Stroke) {
+        if (!cheonjiin || !hangul) return
+        dropStaleComposition()
+        cheon.stroke(stroke, now())
+        writeCheonjiin()
     }
 
     fun symbol(s: String) {
@@ -96,7 +114,10 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
         regretted = lastTap
         lastTap = null
         dropStaleComposition()
-        if (jamo.isNotEmpty()) {
+        if (cheon.composing) {
+            if (cheon.backspace()) writeCheonjiin()
+            else { cheon.clear(); target.deleteBackward(); editedAt = now() }
+        } else if (jamo.isNotEmpty()) {
             write(jamo.dropLast(1))
         } else {
             target.deleteBackward()
@@ -126,7 +147,7 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
 
     /** The syllable is done: something else is typed, or the cursor went elsewhere. */
     fun finish() {
-        if (jamo.isNotEmpty()) target.finishComposing()
+        if (cheon.composing || jamo.isNotEmpty()) target.finishComposing()
         forgetSyllable()
     }
 
@@ -174,6 +195,15 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
     private fun forgetSyllable() {
         jamo = emptyList()
         composed = ""
+        cheon.clear()
+    }
+
+    /** 천지인 조합은 통째로 조합 중인 글로 올린다: 지우기가 앞 음절까지 되감으려면 그것들이 아직 조합 안에 있어야 한다. */
+    private fun writeCheonjiin() {
+        val open = cheon.text
+        target.compose("", open)
+        composed = open
+        editedAt = now()
     }
 
     /**
@@ -181,7 +211,7 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
      * count after a pause; apps that never report anything are taken at our word.
      */
     private fun dropStaleComposition() {
-        if (jamo.isEmpty() || now() - editedAt <= 600) return
+        if (!composing || now() - editedAt <= 600) return
         val t = target.before ?: return
         if (!t.endsWith(composed)) finish()
     }
