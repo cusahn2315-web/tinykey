@@ -12,7 +12,7 @@
 | 단계 | 하는 일 | 코드 |
 | --- | --- | --- |
 | 키보드 감지 | `AccessibilityWindowInfo.TYPE_INPUT_METHOD` 창이 있을 때만 오버레이 표시, 사라지면 제거. 비밀번호 칸이면 숨김 | `FloatingVoiceService.kt` |
-| 버튼 | `TYPE_ACCESSIBILITY_OVERLAY` 88×42dp 민트 캡슐. 대기 `🎙`, 녹음 빨간색+● 펄스, 변환 `…`, 완료 체크 | `FloatingTalkButton.kt` |
+| 버튼 | `TYPE_ACCESSIBILITY_OVERLAY` 88×76dp 민트 캡슐. 대기 `🎙`, 녹음 빨간색+● 펄스, 변환 `…`, 완료 체크 | `FloatingTalkButton.kt` |
 | 위치 | 기본은 키보드 창 상단(툴바 포함) 10dp 위·오른쪽 12dp. 터치 슬롭 이상 끌면 녹음을 취소하고 버튼이 따라옴. 손을 떼면 절대 좌표를 `SharedPreferences`에 저장해 화면 어디든(키보드·엔터 자리 위 포함) 그대로 다음에 표시 | `DragClassifier.kt`, `OverlayPlacement.kt` |
 | 녹음·인식 | `Engine.kt`·`Mic.kt`·`Talk.kt`·`cpp/tinykey.c`·`Models/`를 tinykey에서 그대로 재사용 | (복사) |
 | 입력 | 포커스된 편집 노드에 `ACTION_PASTE` → 실패하면 `ACTION_SET_TEXT`(커서/선택 영역 기준으로 새 글 조립) → 둘 다 실패하면 클립보드 복사 + 안내 | `VoiceInserter.kt`, `InsertPlanner.kt` |

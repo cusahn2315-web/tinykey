@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var accessChip: TextView
     private lateinit var accessButton: Button
     private lateinit var testField: EditText
+    private lateinit var diagView: TextView
 
     private var micOk = false
     private var accessOk = false
@@ -91,8 +92,17 @@ class MainActivity : Activity() {
         val access = isAccessibilityEnabled()
         if (mic != micOk) { micOk = mic; paintMic() }
         if (access != accessOk) { accessOk = access; paintAccess() }
+        paintDiag()
         // Start the microphone foreground service while this screen is in front (Android 14/15 rule).
         if (micOk) VoiceForegroundService.start(this)
+    }
+
+    /** One grey line at the bottom: what the accessibility service sees right now (for when the button does not show). */
+    private fun paintDiag() {
+        if (!::diagView.isInitialized) return
+        diagView.text = "서비스 연결: ${if (FloatingVoiceService.connected) "ON" else "OFF"} · " +
+            "키보드 창: ${if (FloatingVoiceService.keyboardSeen) "감지" else "없음"} · " +
+            "오버레이: ${FloatingVoiceService.overlayState}"
     }
 
     private fun paintMic() {
@@ -222,6 +232,11 @@ class MainActivity : Activity() {
             setPadding(0, px(8), 0, px(4))
             gravity = Gravity.CENTER_HORIZONTAL
         })
+        diagView = text("", 11.5f, 0x88FFFFFF.toInt()).apply {
+            setPadding(0, px(2), 0, px(4))
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        content.addView(diagView)
         content.addView(linkButton("버튼 위치 처음 자리로").apply {
             setOnClickListener { resetPosition() }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -229,6 +244,10 @@ class MainActivity : Activity() {
                 topMargin = px(8)
             }
         })
+
+        // Without this the window showed only Theme.Tinykey's ink background (the black screen in 0.1.0).
+        setContentView(root)
+        root.requestApplyInsets()
     }
 
     /** One rounded card. Returns the card, its status chip and a factory for its action button. */
@@ -279,6 +298,7 @@ class MainActivity : Activity() {
                 val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(48))
                 lp.topMargin = px(14)
                 layoutParams = lp
+                card.addView(this)          // the card is built here, so the action button is added here too
             }
         }
         onCreate(Triple(card, chip, actionFactory))

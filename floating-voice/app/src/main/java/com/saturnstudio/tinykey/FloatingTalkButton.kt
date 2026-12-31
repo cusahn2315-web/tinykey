@@ -15,8 +15,8 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * The small floating "누르고 말하기" capsule: tinykey's mint-to-cyan pill at about 30 % of its old size
- * (88x42 dp), so it fits above or on the Samsung keyboard. Only the mic glyph at rest; red with a pulsing
+ * The small floating "누르고 말하기" capsule: tinykey's mint-to-cyan pill at about 30 % of its old width
+ * and taller for the thumb (88x76 dp), so it fits above or on the Samsung keyboard. Only the mic glyph at rest; red with a pulsing
  * dot while listening; three moving dots while recognizing; a check when inserted.
  * Touch handling (press vs. drag) is done by FloatingVoiceService; this view only draws.
  */
@@ -100,7 +100,7 @@ class FloatingTalkButton(context: Context) : View(context) {
     }
 
     private fun icon(c: Canvas, res: Int, tint: Int, alpha: Float) {
-        val s = dp(22)
+        val s = dp(30)
         val left = (width - s) / 2f
         val top = (height - s) / 2f
         context.getDrawable(res)?.mutate()?.apply {
@@ -116,7 +116,7 @@ class FloatingTalkButton(context: Context) : View(context) {
         val t = SystemClock.uptimeMillis() / 1000.0
         val breath = 0.5 + 0.5 * sin(t * 2 * PI / 0.9)
         val level = (0.35 + 0.65 * shown).coerceIn(0.35, 1.0)
-        val r = dp(4.2 + 2.6 * breath * level)
+        val r = dp(5.8 + 3.4 * breath * level)
         val cx = width / 2f
         val cy = height / 2f
         ink.color = 0x33FFFFFF
@@ -128,8 +128,8 @@ class FloatingTalkButton(context: Context) : View(context) {
     /** Recognizing: three dots brightening in turn (…). */
     private fun dots(c: Canvas) {
         val t = SystemClock.uptimeMillis() / 300.0
-        val r = dp(2.4)
-        val gap = dp(7.2)
+        val r = dp(3.0)
+        val gap = dp(10.0)
         val cx = width / 2f
         val cy = height / 2f
         ink.color = Theme.INK

@@ -8,7 +8,7 @@ class OverlayPlacementTest {
     private val sw = 1080
     private val sh = 2400
     private val bw = 242      // 88dp at density 2.75
-    private val bh = 116      // 42dp at density 2.75
+    private val bh = 209      // 76dp at density 2.75
     private val minTop = 80   // status bar
 
     @Test fun defaultSitsTenDpAboveKeyboardOnTheRight() {
@@ -55,7 +55,7 @@ class OverlayPlacementTest {
     }
 
     @Test fun anywhereBetweenStatusBarAndBottomIsAllowed() {
-        for (y in listOf(minTop, 1000, 1500, 2284)) {
+        for (y in listOf(minTop, 1000, 1500, sh - bh)) {
             val (_, cy) = OverlayPlacement.clamp(300, y, sw, sh, bw, bh, minTop)
             assertEquals(y, cy)
         }
@@ -66,9 +66,9 @@ class OverlayPlacementTest {
         // 88 dp at density 2.75 = 242 px; on a 360 dp wide phone that is 24.4 % of width, ~30 % of the old 736.
         val (w, h) = OverlayPlacement.size(1080, 2.75f)
         assertEquals(242, w)
-        assertEquals(116, h)
+        assertEquals(209, h)
         assertTrue(w in 216..248)   // 78~90dp
-        assertTrue(h in 104..116)   // 38~42dp
+        assertTrue(h in 195..220)   // 72~80dp (tall like an enter key)
     }
 
     @Test fun veryNarrowScreenKeepsAMargin() {

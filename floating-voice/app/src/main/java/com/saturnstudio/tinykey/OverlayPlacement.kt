@@ -4,9 +4,9 @@ import kotlin.math.roundToInt
 
 /** Where the small floating capsule sits, in screen pixels. Pure Kotlin for unit tests. */
 object OverlayPlacement {
-    /** About 30 % of tinykey's 70 %-wide hold-to-talk capsule: narrow enough to sit above the keyboard. */
+    /** About 30 % of tinykey's 70 %-wide hold-to-talk capsule width; tall enough for a thumb (like the enter key). */
     const val WIDTH_DP = 88
-    const val HEIGHT_DP = 42
+    const val HEIGHT_DP = 76
     /** Default gap above the keyboard window and inset from the right edge (before the user drags it). */
     const val GAP_DP = 10
     const val MARGIN_DP = 12

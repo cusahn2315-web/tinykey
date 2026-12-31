@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 
 /**
@@ -21,7 +22,10 @@ class VoiceInserter(private val service: FloatingVoiceService) {
     enum class Route { PASTED, SET_TEXT, COPIED, FAILED }
 
     fun insert(text: String): Route {
-        if (text.isBlank()) return Route.FAILED
+        if (text.isBlank()) {
+            toast("인식된 말이 없어요")
+            return Route.FAILED
+        }
         val node = focusedEditor()
         if (node != null && node.isPassword) {
             toast("비밀번호 칸에는 입력하지 않아요")
@@ -30,7 +34,7 @@ class VoiceInserter(private val service: FloatingVoiceService) {
         val clipboard = service.getSystemService(ClipboardManager::class.java)
         val old = runCatching { clipboard.primaryClip }.getOrNull()
 
-        if (node != null && node.isEditable) {
+        if (node != null && isEditableField(node)) {
             val onClipboard = setClip(clipboard, text)
             if (onClipboard && safePaste(node)) {
                 restoreLater(clipboard, old)
@@ -47,11 +51,29 @@ class VoiceInserter(private val service: FloatingVoiceService) {
         return Route.COPIED
     }
 
-    /** The editable node that has input focus right now, or null. */
-    fun focusedEditor(): AccessibilityNodeInfo? = runCatching {
-        val root = service.rootInActiveWindow ?: return null
-        root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-    }.getOrNull()
+    private fun isEditableField(node: AccessibilityNodeInfo): Boolean =
+        node.isEditable || runCatching { node.className?.toString()?.contains("EditText") == true }.getOrDefault(false)
+
+    /**
+     * The editable node that has input focus right now, or null. rootInActiveWindow is tried first; when it is
+     * null or has no focused input (split screen, popups, some apps), the application windows are searched
+     * too, the active one first.
+     */
+    fun focusedEditor(): AccessibilityNodeInfo? {
+        runCatching {
+            service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        }.getOrNull()?.let { return it }
+        val windows = runCatching { service.windows }.getOrNull() ?: return null
+        val ordered = runCatching {
+            windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .sortedByDescending { it.isActive }
+        }.getOrNull() ?: return null
+        for (w in ordered) {
+            val focus = runCatching { w.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+            if (focus != null) return focus
+        }
+        return null
+    }
 
     private fun setClip(clipboard: ClipboardManager, text: String): Boolean = runCatching {
         clipboard.setPrimaryClip(ClipData.newPlainText("누르고 말하기", text))
@@ -89,7 +111,7 @@ class VoiceInserter(private val service: FloatingVoiceService) {
         if (old == null) return
         main.postDelayed({
             runCatching { clipboard.setPrimaryClip(old) }
-        }, 1500)
+        }, 3000)
     }
 
     private fun toast(message: String) {

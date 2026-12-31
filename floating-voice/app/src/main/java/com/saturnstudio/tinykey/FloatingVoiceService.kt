@@ -58,6 +58,7 @@ class FloatingVoiceService : AccessibilityService() {
     private var lastMessage = ""
 
     private val refreshRunnable = Runnable { refresh() }
+    private var lastErrorToast = ""
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -70,7 +71,8 @@ class FloatingVoiceService : AccessibilityService() {
         Store.open(applicationContext)
         wm = getSystemService(WindowManager::class.java)
         inserter = VoiceInserter(this)
-        gesture = DragClassifier(ViewConfiguration.get(this).scaledTouchSlop.toFloat())
+        // Twice the system slop: a thumb rolling slightly while holding to talk must stay a press, not a drag.
+        gesture = DragClassifier(ViewConfiguration.get(this).scaledTouchSlop.toFloat() * 2f)
         button = FloatingTalkButton(this).apply { onGesture = ::onTouch }
         talk = Talk(this).also { t ->
             t.onChange = { state ->
@@ -83,24 +85,38 @@ class FloatingVoiceService : AccessibilityService() {
             t.onNoPermission = ::onNoMicPermission
         }
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
-        main.post(refreshRunnable)
+        connected = true
+        keyboardSeen = false
+        overlayState = "숨김"
+        lastErrorToast = ""
+        // The keyboard may already be open (or opening this moment): check now and again after its animation.
+        refresh()
+        refreshSoon()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         when (event?.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
-                main.removeCallbacks(refreshRunnable)
-                main.postDelayed(refreshRunnable, 60)
-            }
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> refreshSoon()
         }
+    }
+
+    /**
+     * Samsung's keyboard appears over an animation: at 60 ms the IME window can still be missing or zero-high.
+     * Check a few times after each event (each call cancels the earlier pending checks first).
+     */
+    private fun refreshSoon() {
+        main.removeCallbacks(refreshRunnable)
+        for (delay in RETRY_MS) main.postDelayed(refreshRunnable, delay)
     }
 
     override fun onInterrupt() = hideOverlay()
 
     override fun onUnbind(intent: Intent?): Boolean {
         hideOverlay()
+        connected = false
+        keyboardSeen = false
         return super.onUnbind(intent)
     }
 
@@ -108,6 +124,8 @@ class FloatingVoiceService : AccessibilityService() {
         main.removeCallbacks(refreshRunnable)
         runCatching { unregisterReceiver(screenOff) }
         hideOverlay()
+        connected = false
+        keyboardSeen = false
         super.onDestroy()
     }
 
@@ -116,9 +134,11 @@ class FloatingVoiceService : AccessibilityService() {
     private fun refresh() {
         if (!::talk.isInitialized) return
         val imeTop = keyboardTop()
+        keyboardSeen = imeTop != null
         if (imeTop == null) { hideOverlay(); return }
         // A password field must not even show the button.
-        val focus = runCatching { rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        val focus = if (::inserter.isInitialized) runCatching { inserter.focusedEditor() }.getOrNull()
+                    else runCatching { rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
         if (focus?.isPassword == true) { hideOverlay(); return }
         showOverlay(imeTop)
     }
@@ -193,10 +213,19 @@ class FloatingVoiceService : AccessibilityService() {
             }
             p.x = x
             p.y = y
-            val added = runCatching { wm.addView(button, p) }.isSuccess
-            if (!added) { Store.log("overlay could not be added"); return }
+            val failure = runCatching { wm.addView(button, p) }.exceptionOrNull()
+            if (failure != null) {
+                val name = failure.javaClass.simpleName.ifEmpty { failure.javaClass.name }
+                Store.log("overlay could not be added: $name $failure")
+                overlayState = "오류($name)"
+                val message = "버튼을 띄우지 못했어요: $name"
+                if (message != lastErrorToast) { lastErrorToast = message; toast(message) }
+                return
+            }
             params = p
             shown = true
+            overlayState = "표시"
+            lastErrorToast = ""
             return
         }
 
@@ -210,16 +239,18 @@ class FloatingVoiceService : AccessibilityService() {
             // Dropped somewhere by hand: stay exactly there (only kept on screen after rotation).
             OverlayPlacement.clamp(saved.first, saved.second, screenW, screenH, w, h, minTop)
         }
-        if (p.width != w || p.height != h) { p.width = w; p.height = h }
-        if (p.x != x || p.y != y) {
+        val resized = p.width != w || p.height != h
+        if (resized) { p.width = w; p.height = h }
+        if (resized || p.x != x || p.y != y) {
             p.x = x
             p.y = y
             runCatching { wm.updateViewLayout(button, p) }
         }
+        overlayState = "표시"
     }
 
     private fun hideOverlay() {
-        if (!shown) return
+        if (!shown) { if (!overlayState.startsWith("오류")) overlayState = "숨김"; return }
         if (::talk.isInitialized) talk.leave()
         runCatching { wm.removeView(button) }
         shown = false
@@ -338,5 +369,17 @@ class FloatingVoiceService : AccessibilityService() {
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        /** Read by MainActivity's one-line diagnostic. Same process, main thread writes. */
+        @Volatile var connected = false
+            private set
+        @Volatile var keyboardSeen = false
+            private set
+        @Volatile var overlayState = "숨김"
+            private set
+
+        private val RETRY_MS = longArrayOf(60, 200, 500)
     }
 }

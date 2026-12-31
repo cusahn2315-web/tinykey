@@ -29,8 +29,13 @@ object Engine {
 
     fun open(context: Context) {
         assets = context.assets
-        System.loadLibrary("tinykey")
+        runCatching { System.loadLibrary("tinykey") }.onFailure {
+            loadError = it
+            Store.log("engine library not loaded: $it")
+        }
     }
+
+    private var loadError: Throwable? = null
 
     /** Loads what the next recognition will most likely need, while the user is still talking. */
     fun prepare(lang: Lang) = run {
@@ -60,6 +65,7 @@ object Engine {
     }
 
     private fun recognize(pcm: FloatArray, lang: Lang): String {
+        loadError?.let { throw IllegalStateException("engine library not loaded", it) }
         // Korean when it hears no speech.
         val code = if (lang == Lang.AUTO) detect(languageId(), pcm, "ko,en") ?: "ko" else lang.code
         val json = String(recognize(recognizer(file(code)), code, pcm))
