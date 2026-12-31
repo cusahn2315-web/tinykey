@@ -21,8 +21,8 @@ android {
         applicationId = "com.saturnstudio.tinykey.cheonjiin"
         minSdk = 28
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.1.3-cheonjiin.3"
+        versionCode = 13
+        versionName = "0.1.3-cheonjiin.4"
         ndk { abiFilters += "arm64-v8a" }          // tinyasr is built for 64-bit ARM only
         externalNativeBuild { cmake { arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON" } }
     }

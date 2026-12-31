@@ -31,6 +31,30 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.RequiresApi
+import kotlin.math.ceil
+
+/** 삼성 One UI 천지인 자판이 화면 맨 아래에 비워 두는 여백 비율(화면 너비 대비). 1043px 스크린샷 실측 36px / 1043px = 0.0345. */
+internal const val CHEON_BOTTOM_RATIO = 0.0345
+
+/** 천지인 아래 여백의 최소값(px): ceil(화면 너비 × 0.0345) → 1043px이면 36px, 1080px이면 38px. */
+internal fun cheonBottomMin(widthPx: Int): Int = ceil(widthPx * CHEON_BOTTOM_RATIO).toInt()
+
+/**
+ * 천지인 자판일 때 KeyboardFace가 아래에 줄 패딩(px). lettersFace가 이미 아래 [lettersPad] px를 비우므로 그만큼 빼고,
+ * 3버튼 내비게이션 바처럼 bottomInset이 더 크면 그 값을 그대로 쓴다 (이중으로 띄우지 않는다).
+ */
+internal fun cheonBottomPadding(widthPx: Int, bottomInset: Int, lettersPad: Int): Int =
+    maxOf(bottomInset, maxOf(0, cheonBottomMin(widthPx) - lettersPad))
+
+/**
+ * 아래 여백을 뺀 키보드 본체 높이(dp). 천지인은 키판 4줄(화면 너비 × 0.714) + 도구 줄 52dp,
+ * 영문·숫자·기호 쪽은 원래 고정 높이 그대로다.
+ */
+internal fun keyboardBodyDp(widthPx: Int, density: Float, cheon: Boolean, sideways: Boolean, big: Boolean): Double = when {
+    big -> if (sideways) 190.0 else 226.0
+    cheon -> if (sideways) 240.0 else widthPx / density * 0.714 + 52
+    else -> if (sideways) 208.0 else 264.0
+}
 
 /** What the keyboard asks for. */
 interface KeyboardActions {
@@ -141,7 +165,30 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
 
     /** What the navigation bar takes below the keys, on systems where the keyboard reaches behind it. */
     private var bottomInset = 0
-        set(v) { if (field != v) { field = v; setPadding(0, headroom, 0, v); requestLayout() } }
+        set(v) { if (field != v) { field = v; syncBottom() } }
+
+    /**
+     * The bottom padding the keys actually get: the bar inset, or at least the 천지인 gap (삼성 키보드 실측 비율).
+     * The same value goes into onMeasure's total height, so the weighted board keeps its full height.
+     */
+    private var bottomSpace = 0
+        set(v) {
+            if (field != v) {
+                field = v
+                setPadding(0, headroom, 0, v)
+                requestLayout()
+            }
+        }
+
+    /** 한글·글자 자판·세로일 때만 삼성 천지인 여백을 보장한다 (영문·기호·가로는 원래 inset 그대로). */
+    private fun isCheonPortrait() = look?.cheonjiin == true && look?.hangul == true &&
+        page == KeyLayout.Page.LETTERS && !resources.configuration.phoneSideways
+
+    /** 지금 너비 기준으로 아래 패딩을 다시 맞춘다. 천지인↔다른 자판 전환과 내비게이션 바 inset 변경 때 부른다. */
+    private fun syncBottom(widthPx: Int = width) {
+        val w = widthPx.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        bottomSpace = if (isCheonPortrait()) cheonBottomPadding(w, bottomInset, px(LETTERS_BOTTOM_DP)) else bottomInset
+    }
 
     /**
      * Empty space above the keys, where touches still go to the app. A keyboard hears nothing of a finger beyond its own
@@ -183,8 +230,8 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     private val slimPaste = chip { actions.paste() }.pasting().apply { insetDp = 0f }
     private val board = LetterBoard(context).also { b ->
         b.onKey = { key, at ->
-            if (key is Key.Page) { page = key.page; refreshBoard(); requestLayout() } else {
-                if ((key == Key.Space || key == Key.Hangul) && page != KeyLayout.Page.LETTERS) { page = KeyLayout.Page.LETTERS; refreshBoard(); requestLayout() }
+            if (key is Key.Page) { page = key.page; refreshBoard(); syncBottom(); requestLayout() } else {
+                if ((key == Key.Space || key == Key.Hangul) && page != KeyLayout.Page.LETTERS) { page = KeyLayout.Page.LETTERS; refreshBoard(); syncBottom(); requestLayout() }
                 actions.key(key, at)
             }
         }
@@ -193,7 +240,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         b.plain = context.resources.configuration.phoneSideways
     }
     private val lettersFace = column(4) {
-        setPadding(0, px(6), 0, px(2))
+        setPadding(0, px(6), 0, px(LETTERS_BOTTOM_DP))
         add(row(8) {
             setPadding(px(6), 0, px(6), 0)
             add(slimButton, 0, MATCH, 1f)
@@ -317,18 +364,18 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
         // 천지인 자판은 삼성 키보드처럼 4줄×4칸. 키판 높이 = 화면 너비 × 0.714 (One UI 스크린샷을 픽셀로 잰 비율),
         // 그 위에 도구 줄(받아쓰기·붙여넣기·펼치기) 52dp. 영문과 숫자·기호 쪽은 원래 높이 그대로.
         val cheon = look?.cheonjiin == true && look?.hangul == true && page == KeyLayout.Page.LETTERS
-        val h = when {
-            big -> if (sideways) 190 else 226
-            cheon -> if (sideways) 240 else widthPx / density * 0.714 + 52
-            else -> if (sideways) 208 else 264
-        }
-        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(dp(h).toInt() + headroom + bottomInset, MeasureSpec.EXACTLY))
+        val h = keyboardBodyDp(widthPx, density, cheon, sideways, big)
+        // 아래 여백은 총 높이에 더하고 같은 값을 패딩으로도 쓴다. 그래야 글자판(weight 1)이 줄지 않아
+        // 키판 4줄(width×0.714)과 도구 줄 52dp가 그대로 남는다.
+        val pad = if (cheon && !sideways) cheonBottomPadding(widthPx, bottomInset, px(LETTERS_BOTTOM_DP)) else bottomInset
+        bottomSpace = pad
+        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(dp(h).toInt() + headroom + pad, MeasureSpec.EXACTLY))
     }
 
     /** The field changed: its keys start on this page. */
     fun open(page: KeyLayout.Page) {
         // 천지인(키판 높이 = 너비×0.714)과 숫자·기호 쪽(고정 높이)은 높이가 달라, 쪽이 바뀌면 반드시 다시 잰다.
-        if (this.page != page) { this.page = page; refreshBoard(); requestLayout() } else refreshBoard()
+        if (this.page != page) { this.page = page; refreshBoard(); syncBottom(); requestLayout() } else refreshBoard()
     }
 
     fun show(new: Look) {
@@ -349,6 +396,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
             lettersFace.visibility = if (new.copies == null && new.letters) VISIBLE else INVISIBLE
             copiesFace.visibility = if (new.copies != null) VISIBLE else INVISIBLE
             cardGrid.setSelection(0)
+            syncBottom()
             requestLayout()
         }
         if (new.copies != null && new.copies != old?.copies) fillCopies(new.copies)
@@ -451,6 +499,7 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val LETTERS_BOTTOM_DP = 2          // lettersFace가 이미 비우는 아래 여백
         val Configuration.isNight get() = uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     }
 }
