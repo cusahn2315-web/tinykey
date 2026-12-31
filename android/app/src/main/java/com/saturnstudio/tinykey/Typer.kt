@@ -223,7 +223,10 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
         cheon.clear()
     }
 
-    /** 천지인 조합은 통째로 조합 중인 글로 올린다: 지우기가 앞 음절까지 되감으려면 그것들이 아직 조합 안에 있어야 한다. */
+    /**
+     * 천지인 조합은 통째로 조합 중인 글로 올린다: 지우기가 앞 음절까지 되감기고, 뒤에 오는 획이 앞 음절을 이어 바꾸려면
+     * (가 + ㅣ = 개) 그것들이 아직 조합 안에 있어야 한다. 조합은 낱말 하나(공백·문장부호·줄바꿈·언어 전환에서 끝)로 묶인다.
+     */
     private fun writeCheonjiin() {
         val open = cheon.text
         target.compose("", open)
@@ -238,7 +241,8 @@ class Typer(private val target: TypingTarget, private val now: () -> Long = { Sy
     private fun dropStaleComposition() {
         if (!composing || now() - editedAt <= 600) return
         val t = target.before ?: return
-        if (!t.endsWith(composed)) finish()
+        // [before]는 64자까지만 보므로 긴 조합은 끝부분만 맞춰 본다.
+        if (t.isEmpty() || !t.endsWith(composed.takeLast(t.length))) finish()
     }
 
     // learning

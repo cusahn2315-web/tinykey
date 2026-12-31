@@ -195,6 +195,158 @@ class KeyLayoutTest {
         assertEquals(4, qwerty.rows.size)
         assertEquals(Key.Char('q'), qwerty.rows[0][0].key)
     }
+
+    private fun cheonjiin(w: Double = 390.0): KeyLayout = KeyLayout(KeyLayout.Page.LETTERS, w, w * 0.714, emptyMap(), cheonjiin = true)
+
+    @Test fun cheonjiinEveryKeyCentreCornersAndEdgesHitThatKey() {
+        // 보이는 17개 키 각각의 중심·네 모서리·네 가장자리 한가운데가 모두 그 키로 잡혀야 한다.
+        val layout = cheonjiin()
+        val cells = layout.rows.flatten()
+        assertEquals(17, cells.size)
+        for (cell in cells) {
+            val x0 = cell.corners.minOf { it.x }; val x1 = cell.corners.maxOf { it.x }
+            val y0 = cell.corners.minOf { it.y }; val y1 = cell.corners.maxOf { it.y }
+            val cx = (x0 + x1) / 2; val cy = (y0 + y1) / 2
+            val name = "${cell.key}"
+            // 그려지는 중심과 손가락 기준 중심
+            assertEquals("$name centre", cell.key, layout.cell(Pt(cx, cy)).key)
+            assertEquals("$name middle", cell.key, layout.cell(cell.middle).key)
+            assertEquals(cx, cell.middle.x, 1e-6)
+            assertEquals(cy, cell.middle.y, 1e-6)
+            // 네 모서리 (그려지는 모서리 그 자리, 안쪽 0.5dp 두 곳)
+            for (c in cell.corners) {
+                assertEquals("$name corner $c", cell.key, layout.cell(c).key)
+                assertEquals("$name corner-in $c", cell.key, layout.cell(Pt(cx + (c.x - cx) * 0.99, cy + (c.y - cy) * 0.99)).key)
+            }
+            // 네 가장자리 한가운데 (1dp 안쪽)
+            for (p in listOf(Pt(cx, y0 + 1.0), Pt(cx, y1 - 1.0), Pt(x0 + 1.0, cy), Pt(x1 - 1.0, cy))) {
+                assertEquals("$name edge $p", cell.key, layout.cell(p).key)
+            }
+            // 그려지는 키는 그 키의 터치 영역 안에 들어간다 (그림이 터치보다 크면 안 된다).
+            assertTrue("$name drawn inside touch", x0 >= cell.left - 1e-9 && x1 <= cell.right + 1e-9 && y0 >= cell.top - 1e-9 && y1 <= cell.bottom + 1e-9)
+            // 17개 키 모두 lookup된다.
+            assertTrue(layout.cell(cell.key) === cell)
+        }
+    }
+
+    @Test fun cheonjiinTouchCellsTileTheBoardWithoutOverlap() {
+        val layout = cheonjiin()
+        val cells = layout.rows.flatten()
+        for (i in cells.indices) for (j in i + 1 until cells.size) {
+            val a = cells[i]; val b = cells[j]
+            val ox = minOf(a.right, b.right) - maxOf(a.left, b.left)
+            val oy = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
+            assertFalse("${a.key} overlaps ${b.key}", ox > 1e-9 && oy > 1e-9)
+        }
+        // 빈틈·겹침 없이 키판 전체를 덮는다.
+        assertEquals(390.0 * layout.height, cells.sumOf { (it.right - it.left) * (it.bottom - it.top) }, 1e-6)
+        assertEquals(0.0, cells.minOf { it.left }, 1e-12)
+        assertEquals(390.0, cells.maxOf { it.right }, 1e-12)
+        assertEquals(0.0, cells.minOf { it.top }, 1e-12)
+        assertEquals(layout.height, cells.maxOf { it.bottom }, 1e-12)
+        // 그려지는 키끼리도 겹치지 않는다 (진짜 틈이 있다).
+        for (i in cells.indices) for (j in i + 1 until cells.size) {
+            val a = cells[i].corners; val b = cells[j].corners
+            val ox = minOf(a.maxOf { it.x }, b.maxOf { it.x }) - maxOf(a.minOf { it.x }, b.minOf { it.x })
+            val oy = minOf(a.maxOf { it.y }, b.maxOf { it.y }) - maxOf(a.minOf { it.y }, b.minOf { it.y })
+            assertFalse("drawn ${cells[i].key} overlaps ${cells[j].key}", ox > 1e-9 && oy > 1e-9)
+        }
+    }
+
+    @Test fun cheonjiinBoundariesSitInTheMiddleOfTheDrawnGaps() {
+        val layout = cheonjiin()
+        val eps = 0.05
+        // 좌우 경계: 그려지는 틈의 한가운데이고, 경계 왼쪽은 왼 키·오른쪽은 오른 키다.
+        for (row in layout.rows) for (c in 0 until row.size - 1) {
+            val a = row[c]; val b = row[c + 1]
+            val gapMid = (a.corners[1].x + b.corners[0].x) / 2
+            assertEquals("gap centre ${a.key}|${b.key}", gapMid, a.right, 1e-9)
+            assertEquals(b.left, a.right, 1e-9)
+            val y = a.midY
+            assertEquals(a.key, layout.cell(Pt(a.right - eps, y)).key)
+            assertEquals(b.key, layout.cell(Pt(a.right + eps, y)).key)
+            assertEquals(b.key, layout.cell(Pt(a.right, y)).key)          // 경계 위 점은 오른쪽 키 (반열린 구간)
+        }
+        // 위아래 경계: 줄 사이 틈의 한가운데.
+        for (r in 0 until 3) for (cell in layout.rows[r]) {
+            val x = cell.middle.x
+            val below = layout.cell(Pt(x, cell.bottom + eps))
+            val belowTop = below.corners.minOf { it.y }
+            val bottom = cell.corners.maxOf { it.y }
+            assertEquals("row gap centre $r", (bottom + belowTop) / 2, cell.bottom, 1e-9)
+            assertEquals(cell.key, layout.cell(Pt(x, cell.bottom - eps)).key)
+            assertTrue(below !== cell)
+            assertEquals(cell.bottom, below.top, 1e-9)
+            assertEquals(below.key, layout.cell(Pt(x, cell.bottom + eps)).key)
+        }
+        // 맨 아래·양 끝 바깥으로 살짝 벗어나도 그 가장자리 키로 잡힌다.
+        val space = layout.cell(Key.Space)!!
+        assertEquals(Key.Space, layout.cell(Pt(space.midX, layout.height - 0.01)).key)
+        assertEquals(Key.Space, layout.cell(Pt(space.midX, layout.height + 5)).key)
+        assertEquals(Key.Vowel(Cheonjiin.Stroke.I), layout.cell(Pt(-2.0, -2.0)).key)
+        assertEquals(Key.Delete, layout.cell(Pt(395.0, 5.0)).key)          // 첫째 줄 오른 끝은 지우기
+        assertEquals(Key.Hanja, layout.cell(Pt(395.0, layout.height - 5.0)).key)
+        assertEquals(Key.Hanja, layout.cell(Pt(395.0, 390.0)).key)
+    }
+
+    @Test fun cheonjiinEveryPointFallsInTheCellItReports() {
+        val layout = cheonjiin()
+        var y = 0.0
+        while (y < layout.height) {
+            var x = 0.0
+            while (x < 390.0) {
+                val c = layout.cell(Pt(x, y))
+                assertTrue("($x,$y) reports ${c.key} outside its box",
+                    x >= c.left - 1e-9 && x < c.right + 1e-9 && y >= c.top - 1e-9 && y < c.bottom + 1e-9)
+                x += 0.75
+            }
+            y += 0.75
+        }
+    }
+
+    @Test fun cheonjiinHalfKeysSplitRowFourInTheMiddle() {
+        val layout = cheonjiin()
+        val page = layout.cell(Key.Page(KeyLayout.Page.NUMBERS))!!
+        val hangul = layout.cell(Key.Hangul)!!
+        assertEquals(Key.Page(KeyLayout.Page.NUMBERS), layout.cell(Pt(page.midX, page.midY)).key)
+        assertEquals(Key.Hangul, layout.cell(Pt(hangul.midX, hangul.midY)).key)
+        // 두 반칸은 줄 4의 첫 칸을 정확히 반씩 나누고, 터치 경계는 그려지는 틈 한가운데다.
+        assertEquals(page.right, hangul.left, 1e-9)
+        assertEquals((page.corners[1].x + hangul.corners[0].x) / 2, layout.cell(Key.Hangul)!!.left, 1e-9)
+        assertEquals(Key.Page(KeyLayout.Page.NUMBERS), layout.cell(Pt(hangul.left - 0.05, hangul.midY)).key)
+        assertEquals(Key.Hangul, layout.cell(Pt(hangul.left + 0.05, hangul.midY)).key)
+        assertEquals(Key.Consonant(Cheonjiin.Consonant.O), layout.cell(Pt(hangul.right + 0.05, hangul.midY)).key)
+        // 반칸은 온칸보다 좁다.
+        val full = layout.cell(Key.Space)!!
+        assertTrue(full.right - full.left > 1.7 * (page.right - page.left))
+    }
+
+    @Test fun cheonjiinHoldCancelsByKeySizeNotUnitWidth() {
+        val layout = cheonjiin()
+        val cell = layout.cell(Key.Consonant(Cheonjiin.Consonant.G))!!
+        val w = cell.corners.maxOf { it.x } - cell.corners.minOf { it.x }
+        val h = cell.corners.maxOf { it.y } - cell.corners.minOf { it.y }
+        assertTrue(w > 80.0 && h > 60.0)                       // 한 칸이 넓다 (unitWidth는 39dp)
+        // 예전 임계값(unitWidth×0.45 ≈ 17.5dp)을 넘는 20dp 움직임도 같은 키, 롱프레스 유지.
+        assertFalse(layout.wandered(cell.middle, Pt(cell.middle.x + 20.0, cell.middle.y), cell))
+        assertFalse(layout.wandered(cell.middle, Pt(cell.middle.x, cell.middle.y + 20.0), cell))
+        assertFalse(layout.wandered(cell.middle, Pt(cell.middle.x + 30.0, cell.middle.y - 20.0), cell))
+        // 칸 크기의 0.6배를 넘으면 길게 누르기를 취소한다.
+        assertTrue(layout.wandered(cell.middle, Pt(cell.middle.x + 0.6 * w + 0.5, cell.middle.y), cell))
+        assertTrue(layout.wandered(cell.middle, Pt(cell.middle.x, cell.middle.y + 0.6 * h + 0.5), cell))
+    }
+
+    @Test fun cheonjiinProportionsHoldForOtherWidths() {
+        for (w in listOf(360.0, 384.0, 412.0)) {
+            val layout = cheonjiin(w)
+            val cells = layout.rows.flatten()
+            assertEquals(17, cells.size)
+            for (cell in cells) assertEquals(cell.key, layout.cell(cell.middle).key)
+            assertEquals(w * 0.714, layout.height, 1e-9)
+            val rowH = layout.rows[0][0].corners[3].y - layout.rows[0][0].corners[0].y
+            assertTrue("row height at $w: $rowH", kotlin.math.abs(rowH / w - 0.162) < 0.002)
+        }
+    }
 }
 
 class LoudnessTest {

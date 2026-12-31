@@ -1,6 +1,7 @@
 package com.saturnstudio.tinykey
 
 import kotlin.math.abs
+import kotlin.math.hypot
 
 data class Pt(val x: Double = 0.0, val y: Double = 0.0)
 
@@ -158,6 +159,16 @@ class KeyLayout(page: Page, val width: Double, val height: Double, offsets: Map<
 
     /** Distance of a tap from the plain middle of a key, in key sizes. */
     fun distance(p: Pt, from: Cell) = Pt((p.x - from.midX) / unitWidth, (p.y - from.midY) / unitHeight)
+
+    /**
+     * [from]에서 누른 [cell]을 [to]까지 움직였을 때 칸 너비·높이에 견준 거리가 [fraction]을 넘는지.
+     * 천지인 4×4 칸(unitWidth와 다른 실제 칸 크기)에서 길게 누르기를 취소할 때 쓴다.
+     */
+    fun wandered(from: Pt, to: Pt, cell: Cell, fraction: Double = 0.6): Boolean {
+        val w = cell.corners.maxOf { it.x } - cell.corners.minOf { it.x }
+        val h = cell.corners.maxOf { it.y } - cell.corners.minOf { it.y }
+        return hypot((to.x - from.x) / maxOf(w, 1e-6), (to.y - from.y) / maxOf(h, 1e-6)) > fraction
+    }
 
     // borders
 

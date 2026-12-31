@@ -243,4 +243,41 @@ class CheonjiinTest {
         assertEquals("", field.before)
         assertFalse(typer.composing)
     }
+
+    // 긴 조합·쉼
+
+    @Test fun longCheonjiinRunSurvivesAPauseAndKeepsRewinding() {
+        val f = TenKeyField()
+        val t = Typer(f) { time }.apply { cheonjiin = true }
+        repeat(21) { press("ㄱㅣㆍ", t) }
+        assertEquals("가".repeat(21), f.before)
+        time += 1000                              // 600ms 넘는 쉼
+        press("ㅣ", t)                             // 앱이 조합을 그대로 뒀으니 앞 음절에 이어 획을 더한다: 가 → 개
+        assertEquals("가".repeat(20) + "개", f.before)
+        t.backspace()
+        assertEquals("가".repeat(21), f.before)       // 한 획만 되감긴다
+    }
+
+    @Test fun runLongerThanTheLookBackWindowSurvivesAPause() {
+        // 실제 Field.before는 getTextBeforeCursor(64)라 64자까지만 본다: 64자보다 긴 한 조합도 쉼 뒤에 이어진다.
+        val f = TenKeyField()
+        val windowed = object : TypingTarget by f { override val before: String? get() = f.before?.takeLast(64) }
+        val t = Typer(windowed) { time }.apply { cheonjiin = true }
+        repeat(30) { press("ㄱㅣㆍ", t) }          // 30자: 64자 창보다 긴 한 조합
+        assertEquals("가".repeat(30), f.before)
+        time += 1000
+        press("ㅣ", t)                             // 쉼 뒤에도 앞 음절의 획이 이어진다: 가 → 개
+        assertEquals("가".repeat(29) + "개", f.before)
+        t.backspace()
+        assertEquals("가".repeat(30), f.before)
+    }
+
+    @Test fun aSentCheonjiinWordDoesNotComeBack() {
+        press("ㄱㅣㆍ")
+        field.open = ""; field.text.clear()        // 앱이 보내고 입력칸을 비웠다
+        time += 1000
+        press("ㄴㅣㆍ")
+        assertEquals("나", field.before)
+        assertTrue(typer.composing)
+    }
 }

@@ -326,7 +326,10 @@ class KeyboardFace(context: Context, private val actions: KeyboardActions) : Fra
     }
 
     /** The field changed: its keys start on this page. */
-    fun open(page: KeyLayout.Page) { this.page = page; refreshBoard() }
+    fun open(page: KeyLayout.Page) {
+        // 천지인(키판 높이 = 너비×0.714)과 숫자·기호 쪽(고정 높이)은 높이가 달라, 쪽이 바뀌면 반드시 다시 잰다.
+        if (this.page != page) { this.page = page; refreshBoard(); requestLayout() } else refreshBoard()
+    }
 
     fun show(new: Look) {
         val old = look

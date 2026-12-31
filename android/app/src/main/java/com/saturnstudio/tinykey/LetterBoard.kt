@@ -10,8 +10,6 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -70,7 +68,7 @@ class LetterBoard(context: Context) : View(context) {
 
     private class Press(val finger: Int, var key: Key, val start: Pt, var x: Double, var slid: Boolean = false) {
         var fired = false          // 길게 눌러 숫자가 이미 들어갔다
-        var hold: Runnable? = null
+        var hold: Runnable? = null // 이 손가락에 걸린 예약 (길게 누르기·지우기 반복·스페이스 커서). 손을 떼면 취소한다
     }
 
     /** 지금 화면이 한글 천지인 글자 자판인지 (숫자·기호 쪽과 영문은 기존 자판). */
@@ -82,7 +80,6 @@ class LetterBoard(context: Context) : View(context) {
     private var offsets = mapOf<Char, Pt>()
     private var goal = mapOf<Char, Pt>()
     private var animator: ValueAnimator? = null
-    private val timer = Handler(Looper.getMainLooper())
     private var cursorX: Double? = null          // the space bar moves the cursor
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -166,13 +163,38 @@ class LetterBoard(context: Context) : View(context) {
         val press = Press(finger, cell.key, p, p.x)
         presses += press
         when (cell.key) {
-            is Key.Delete -> { onKey(cell.key, null); repeatDelete(400) }
-            is Key.Space -> after(350) { if (press in presses) { cursorX = press.x; invalidate() } }
-            is Key.Hangul -> {
+            is Key.Delete -> {
                 onKey(cell.key, null)
-                after(500) { if (presses.remove(press)) { onHangulHeld(true); invalidate() } }
+                // 지우기 반복은 이 손가락의 예약으로 돈다: 다른 손가락이 스페이스·한영 예약을 지우지 않게.
+                val again = object : Runnable {
+                    override fun run() { if (press in presses) { onKey(Key.Delete, null); postDelayed(this, 60) } }
+                }
+                press.hold = again
+                postDelayed(again, 400)
             }
-            is Key.Shift, is Key.Page -> onKey(cell.key, null)
+            is Key.Space -> {
+                val cursor = Runnable { if (press in presses) { cursorX = press.x; invalidate() } }
+                press.hold = cursor
+                postDelayed(cursor, 350)
+            }
+            is Key.Hangul -> {
+                if (tenKeys) {
+                    // 천지인: 손을 뗄 때 언어를 바꾼다. 꾹 누르면 언어는 그대로 두고 키보드 선택기만 연다 (switched = false).
+                    val hold = Runnable {
+                        if (presses.remove(press)) { press.fired = true; onHangulHeld(false); invalidate() }
+                    }
+                    press.hold = hold
+                    postDelayed(hold, 500)
+                } else {
+                    onKey(cell.key, null)
+                    val hold = Runnable { if (presses.remove(press)) { onHangulHeld(true); invalidate() } }
+                    press.hold = hold
+                    postDelayed(hold, 500)
+                }
+            }
+            is Key.Shift -> onKey(cell.key, null)
+            // 천지인은 스치기만 해도 숫자판으로 튕기지 않게 손을 뗄 때(up) 바꾼다.
+            is Key.Page -> if (!tenKeys) onKey(cell.key, null)
             is Key.Char, is Key.Consonant, is Key.Vowel, is Key.Enter, is Key.Punct, is Key.Hanja -> {      // when the finger lifts
                 // 천지인 키를 길게 누르면 오른쪽 위에 적힌 숫자가 들어간다.
                 val digit = if (tenKeys) cell.key.cjDigit else null
@@ -198,6 +220,17 @@ class LetterBoard(context: Context) : View(context) {
         if (x != null && press.key == Key.Space) {
             val steps = ((p.x - x) / 9).toInt()
             if (steps != 0) { cursorX = x + steps * 9; onCursor(steps) }
+        } else if (tenKeys) {
+            // 천지인 4×4 칸은 한 칸이 약 87×63dp로 넓다. 엄지가 칸 안에서 조금 움직여도 처음 누른 키를 그대로 유지한다
+            // (키 간 슬라이드 전환 없음). 숫자 길게 누르기만 칸 크기의 0.6배 넘게 벗어나면 취소한다.
+            // 예전에는 unitWidth(≈39dp)의 45%(≈17dp)만 움직여도 옆 키로 튀어 오타와 롱프레스 취소가 났다.
+            if (!press.slid && press.hold != null && press.key.cjDigit != null) {
+                val cell = layout.cell(press.key) ?: return
+                if (layout.wandered(press.start, p, cell)) {
+                    press.slid = true
+                    press.hold?.let(::removeCallbacks); press.hold = null
+                }
+            }
         } else if (press.key.isLetter && hypot(p.x - press.start.x, p.y - press.start.y) > layout.unitWidth * 0.45) {
             val key = layout.cell(p).key
             if (key.isLetter && key != press.key) {
@@ -211,15 +244,15 @@ class LetterBoard(context: Context) : View(context) {
         val press = presses.firstOrNull { it.finger == finger } ?: return
         presses -= press
         press.hold?.let(::removeCallbacks); press.hold = null
+        val onSame = layout.cell(p).key == press.key
         when (press.key) {
             is Key.Char, is Key.Consonant, is Key.Vowel -> if (!press.fired) send(press)
-            is Key.Punct, is Key.Hanja -> onKey(press.key, null)
-            is Key.Space -> { if (cursorX == null) onKey(Key.Space, null); cursorX = null; timer.removeCallbacksAndMessages(null) }
-            is Key.Delete, is Key.Hangul -> timer.removeCallbacksAndMessages(null)
-            is Key.Enter -> {
-                timer.removeCallbacksAndMessages(null)
-                if (layout.cell(p).key == press.key) onKey(press.key, null)
-            }
+            is Key.Punct, is Key.Hanja -> if (!tenKeys || onSame) onKey(press.key, null)
+            is Key.Space -> { if (cursorX == null) onKey(Key.Space, null); cursorX = null }
+            is Key.Delete -> {}                      // 누를 때 이미 동작했고, 반복은 예약을 취소해 멈춘다
+            is Key.Hangul -> if (tenKeys && !press.fired && onSame) onKey(press.key, null)
+            is Key.Page -> if (tenKeys && onSame) onKey(press.key, null)
+            is Key.Enter -> if (onSame) onKey(press.key, null)
             else -> {}
         }
     }
@@ -227,7 +260,10 @@ class LetterBoard(context: Context) : View(context) {
     private fun settle() {
         val letters = presses.filter { it.key.isLetter }
         presses -= letters.toSet()
-        letters.forEach { it.hold?.let(::removeCallbacks); send(it) }
+        letters.forEach {
+            it.hold?.let(::removeCallbacks); it.hold = null
+            if (!it.fired) send(it)                  // 길게 눌러 숫자가 이미 들어간 키는 다시 보내지 않는다
+        }
     }
 
     private fun send(press: Press) {
@@ -235,19 +271,9 @@ class LetterBoard(context: Context) : View(context) {
         onKey(press.key, if (press.slid || plain) null else layout.distance(press.start, cell))
     }
 
-    private fun repeatDelete(delay: Long): Unit = after(delay) {
-        if (presses.any { it.key == Key.Delete }) { onKey(Key.Delete, null); repeatDelete(60) }
-    }
-
-    private fun after(ms: Long, then: () -> Unit) {
-        timer.removeCallbacksAndMessages(null)
-        timer.postDelayed(then, ms)
-    }
-
     private fun forget() {
-        presses.forEach { it.hold?.let(::removeCallbacks) }
+        presses.forEach { it.hold?.let(::removeCallbacks); it.hold = null }
         presses.clear()
-        timer.removeCallbacksAndMessages(null)
         cursorX = null
     }
 
