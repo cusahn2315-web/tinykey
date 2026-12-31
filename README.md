@@ -77,6 +77,23 @@ cd android && ./gradlew :app:installDebug
 
 스토어용 빌드에 서명하려면 `android/signing.properties`(커밋하지 않음)가 필요합니다. 항목은 `android/app/build.gradle.kts`에 있습니다.
 
+## 삼성 키보드 위 플로팅 '누르고 말하기' (`floating-voice/`)
+
+기본 키보드는 삼성 키보드 그대로 두고, 삼성 키보드(`TYPE_INPUT_METHOD`)가 올라오면 작은 민트 `🎙` 캡슐 하나만 `TYPE_ACCESSIBILITY_OVERLAY`로 띄워 누르고 말해 지금 입력칸에 넣는 별도 앱입니다(패키지 `com.saturnstudio.tinykey.voice`, 앱 이름 `누르고 말하기`). 기존 `android/` 앱과는 별도 Gradle 프로젝트이며 `Vendor/tinyasr`와 `Models/`를 그대로 재사용합니다.
+
+- 버튼: 88×42dp 알약(기존 70% 폭 캡슐의 약 30%). 대기 `🎙` / 녹음 빨간색+● 펄스 / 변환 `…` / 완료 체크.
+- 기본 자리: 키보드 창 상단(툴바 포함) 10dp 위, 오른쪽 12dp 안쪽. 끌어서 화면 어디든(키보드·엔터 자리 위 포함) 옮길 수 있고, 마지막 자리를 절대 좌표로 기억합니다.
+- 입력: `ACTION_PASTE` 우선 → `ACTION_SET_TEXT`(커서 자리에 끼워 넣기) 보조 → 실패하면 클립보드 복사 안내. 비밀번호 칸에서는 버튼을 숨기고 입력하지 않습니다.
+- 온디바이스: `Engine.kt`·`Mic.kt`·`Talk.kt`·`tinykey.c`를 tinykey에서 그대로 가져왔고, 인터넷 권한이 없습니다.
+
+```sh
+cd floating-voice && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+# 기존 디버그 키스토어로 서명하려면
+VOICE_DEBUG_KEYSTORE=/path/to/debug.keystore ./gradlew :app:assembleDebug
+```
+
+설치 후 앱을 열어 ① 마이크 권한 허용 → ② 접근성 서비스 켜기(One UI에서 막히면 앱 정보 → ⋮ → 제한된 설정 허용) 순서로 켜면 됩니다.
+
 ## 개인정보
 
 [PRIVACY.md](PRIVACY.md)

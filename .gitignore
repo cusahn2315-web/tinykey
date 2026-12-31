@@ -11,6 +11,10 @@ android/.gradle/
 android/.kotlin/
 android/local.properties
 android/app/.cxx/
+floating-voice/.gradle/
+floating-voice/.kotlin/
+floating-voice/local.properties
+floating-voice/app/.cxx/
 *.keystore
 *.jks
 android/signing.properties
