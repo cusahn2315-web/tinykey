@@ -31,21 +31,21 @@ import kotlin.math.roundToInt
  * soon as the keyboard goes away.
  *
  * Hold the capsule to talk (recording starts on ACTION_DOWN, recognition and insertion on ACTION_UP);
- * drag farther than the touch slop to move it instead (the recording is cancelled). The drop point is
- * saved in absolute screen pixels and reused exactly next time, anywhere on screen including on the
- * keyboard or its enter key.
+ * drag farther than the touch slop to move it instead. 0.1.2: the recording is not cut off the moment the
+ * drag starts — it stays on while the finger moves the button and is cancelled when the finger lifts
+ * (FloatingGesture). The drop point is saved in absolute screen pixels and reused exactly next time,
+ * anywhere on screen including on the keyboard or its enter key.
  */
 class FloatingVoiceService : AccessibilityService() {
     private lateinit var wm: WindowManager
     private lateinit var button: FloatingTalkButton
     private lateinit var talk: Talk
     private lateinit var inserter: VoiceInserter
-    private lateinit var gesture: DragClassifier
+    private lateinit var gesture: FloatingGesture
     private val main = Handler(Looper.getMainLooper())
 
     private var params: WindowManager.LayoutParams? = null
     private var shown = false
-    private var dragging = false
     private var screenW = 0
     private var screenH = 0
     private var minTop = 0
@@ -72,7 +72,7 @@ class FloatingVoiceService : AccessibilityService() {
         wm = getSystemService(WindowManager::class.java)
         inserter = VoiceInserter(this)
         // Twice the system slop: a thumb rolling slightly while holding to talk must stay a press, not a drag.
-        gesture = DragClassifier(ViewConfiguration.get(this).scaledTouchSlop.toFloat() * 2f)
+        gesture = FloatingGesture(ViewConfiguration.get(this).scaledTouchSlop.toFloat() * 2f)
         button = FloatingTalkButton(this).apply { onGesture = ::onTouch }
         talk = Talk(this).also { t ->
             t.onChange = { state ->
@@ -229,7 +229,7 @@ class FloatingVoiceService : AccessibilityService() {
             return
         }
 
-        if (dragging) return
+        if (gesture.dragging) return
         val p = params ?: return
         val saved = Store.position()
         val (x, y) = if (saved == null) {
@@ -252,11 +252,11 @@ class FloatingVoiceService : AccessibilityService() {
     private fun hideOverlay() {
         if (!shown) { if (!overlayState.startsWith("오류")) overlayState = "숨김"; return }
         if (::talk.isInitialized) talk.leave()
+        // A drag cut short by the keyboard going away still keeps the spot it reached.
+        if (::gesture.isInitialized && gesture.cancel() == FloatingGesture.Step.DRAG_END) savePosition()
         runCatching { wm.removeView(button) }
         shown = false
-        dragging = false
         params = null
-        if (::gesture.isInitialized) gesture.cancel()
     }
 
     // touch: hold to talk, drag to move
@@ -265,23 +265,27 @@ class FloatingVoiceService : AccessibilityService() {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!hasMicPermission()) { onNoMicPermission(); return true }
-                if (gesture.down(e.rawX, e.rawY) != DragClassifier.Action.START_PRESS) return true
-                if (!ensureForeground()) return true
-                talk.press()
+                when (gesture.down(e.rawX, e.rawY)) {
+                    FloatingGesture.Step.START_PRESS -> {
+                        if (!ensureForeground()) return true
+                        talk.press()
+                    }
+                    else -> {}
+                }
             }
 
             MotionEvent.ACTION_MOVE -> when (gesture.move(e.rawX, e.rawY)) {
-                DragClassifier.Action.DRAG_START -> {
-                    // Crossed the slop: this is a move, not a press. Cancel the recording and follow the finger.
-                    dragging = true
-                    talk.release(cancelled = true)
+                FloatingGesture.Step.DRAG_START -> {
+                    // Crossed the slop: the button follows the finger from here. The press is NOT cut off
+                    // here (0.1.1 cancelled the recording at this point) — it stays on, lit and listening,
+                    // until the finger lifts (Step.DRAG_END).
                     val p = params ?: return true
                     dragBaseX = p.x
                     dragBaseY = p.y
                     anchorX = e.rawX
                     anchorY = e.rawY
                 }
-                DragClassifier.Action.DRAG_MOVE -> {
+                FloatingGesture.Step.DRAG_MOVE -> {
                     val x = dragBaseX + (e.rawX - anchorX).roundToInt()
                     val y = dragBaseY + (e.rawY - anchorY).roundToInt()
                     moveTo(x, y)
@@ -290,14 +294,21 @@ class FloatingVoiceService : AccessibilityService() {
             }
 
             MotionEvent.ACTION_UP -> when (gesture.up(e.rawX, e.rawY)) {
-                DragClassifier.Action.RELEASE_PRESS -> talk.release(cancelled = false)
-                DragClassifier.Action.DRAG_END -> { dragging = false; savePosition() }
+                FloatingGesture.Step.RELEASE_PRESS -> talk.release(cancelled = false)
+                FloatingGesture.Step.DRAG_END -> {
+                    // The finger is off: save the drop point, then switch the recording off.
+                    savePosition()
+                    talk.release(cancelled = true)
+                }
                 else -> {}
             }
 
             MotionEvent.ACTION_CANCEL -> when (gesture.cancel()) {
-                DragClassifier.Action.CANCEL_PRESS -> talk.release(cancelled = true)
-                DragClassifier.Action.DRAG_END -> { dragging = false; savePosition() }
+                FloatingGesture.Step.CANCEL_PRESS -> talk.release(cancelled = true)
+                FloatingGesture.Step.DRAG_END -> {
+                    savePosition()
+                    talk.release(cancelled = true)
+                }
                 else -> {}
             }
         }

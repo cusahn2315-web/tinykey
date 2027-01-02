@@ -15,8 +15,9 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * The small floating "누르고 말하기" capsule: tinykey's mint-to-cyan pill at about 30 % of its old width
- * and taller for the thumb (88x76 dp), so it fits above or on the Samsung keyboard. Only the mic glyph at rest; red with a pulsing
+ * The floating "누르고 말하기" capsule: tinykey's mint-to-cyan pill, 114x99 dp in 0.1.2 (1.3× the
+ * 88x76 dp of 0.1.1), so it is easier to hit and read above or on the Samsung keyboard. Every glyph size below is
+ * multiplied by [OverlayPlacement.SCALE] to stay in proportion. Only the mic glyph at rest; red with a pulsing
  * dot while listening; three moving dots while recognizing; a check when inserted.
  * Touch handling (press vs. drag) is done by FloatingVoiceService; this view only draws.
  */
@@ -86,7 +87,8 @@ class FloatingTalkButton(context: Context) : View(context) {
         val listening = state.phase == Talk.Phase.LISTENING
         fill.shader = if (listening) listen else signal
         val glow = if (listening) Theme.LISTEN.alpha(0.55) else Theme.MINT.alpha(0.24)
-        fill.setShadowLayer(dp(if (listening) 10 + 6 * shown else 5), 0f, dp(if (listening) 0 else 2), glow)
+        val k = OverlayPlacement.SCALE
+        fill.setShadowLayer(dp(if (listening) (10 + 6 * shown) * k else 5 * k), 0f, dp(if (listening) 0 else 2 * k), glow)
         val r = height / 2f
         c.drawRoundRect(box, r, r, fill)
         when (state.phase) {
@@ -100,7 +102,7 @@ class FloatingTalkButton(context: Context) : View(context) {
     }
 
     private fun icon(c: Canvas, res: Int, tint: Int, alpha: Float) {
-        val s = dp(30)
+        val s = dp(30 * OverlayPlacement.SCALE)
         val left = (width - s) / 2f
         val top = (height - s) / 2f
         context.getDrawable(res)?.mutate()?.apply {
@@ -116,7 +118,7 @@ class FloatingTalkButton(context: Context) : View(context) {
         val t = SystemClock.uptimeMillis() / 1000.0
         val breath = 0.5 + 0.5 * sin(t * 2 * PI / 0.9)
         val level = (0.35 + 0.65 * shown).coerceIn(0.35, 1.0)
-        val r = dp(5.8 + 3.4 * breath * level)
+        val r = dp((5.8 + 3.4 * breath * level) * OverlayPlacement.SCALE)
         val cx = width / 2f
         val cy = height / 2f
         ink.color = 0x33FFFFFF
@@ -128,8 +130,8 @@ class FloatingTalkButton(context: Context) : View(context) {
     /** Recognizing: three dots brightening in turn (…). */
     private fun dots(c: Canvas) {
         val t = SystemClock.uptimeMillis() / 300.0
-        val r = dp(3.0)
-        val gap = dp(10.0)
+        val r = dp(3.0 * OverlayPlacement.SCALE)
+        val gap = dp(10.0 * OverlayPlacement.SCALE)
         val cx = width / 2f
         val cy = height / 2f
         ink.color = Theme.INK

@@ -10,16 +10,19 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 
 /**
- * Puts the recognized sentence into the focused field:
- *  1. Clipboard + ACTION_PASTE (inserts exactly at the cursor, never overwrites the field),
- *  2. ACTION_SET_TEXT with the text rebuilt around the cursor/selection,
- *  3. if both fail, leave the sentence on the clipboard and tell the user to paste it.
+ * Puts the recognized sentence into the focused field, in the order [InsertPlan] gives:
+ *  1. ACTION_SET_TEXT with the text rebuilt around the cursor/selection — the field is written directly and
+ *     the clipboard is not touched, so Samsung's "클립보드에 복사되었습니다 / 연결된 기기에 복사되었습니다"
+ *     system popup never appears (0.1.1 pasted first and showed it on every dictation),
+ *  2. Clipboard + ACTION_PASTE for fields that refuse SET_TEXT or whose text cannot be read in full
+ *     (inserts exactly at the cursor; the system clipboard popup is unavoidable on this route),
+ *  3. if paste fails too, leave the sentence on the clipboard and tell the user to paste it.
  * Password fields are never written to and never copied to the clipboard.
  */
 class VoiceInserter(private val service: FloatingVoiceService) {
     private val main = Handler(Looper.getMainLooper())
 
-    enum class Route { PASTED, SET_TEXT, COPIED, FAILED }
+    enum class Route { SET_TEXT, PASTED, COPIED, FAILED }
 
     fun insert(text: String): Route {
         if (text.isBlank()) {
@@ -31,24 +34,39 @@ class VoiceInserter(private val service: FloatingVoiceService) {
             toast("비밀번호 칸에는 입력하지 않아요")
             return Route.FAILED
         }
-        val clipboard = service.getSystemService(ClipboardManager::class.java)
-        val old = runCatching { clipboard.primaryClip }.getOrNull()
+        val editable = node != null && isEditableField(node)
+        val readable = editable && runCatching { node?.text != null }.getOrDefault(false)
 
-        if (node != null && isEditableField(node)) {
-            val onClipboard = setClip(clipboard, text)
-            if (onClipboard && safePaste(node)) {
-                restoreLater(clipboard, old)
-                return Route.PASTED
-            }
-            if (setText(node, text)) {
-                if (onClipboard) restoreLater(clipboard, old)
-                return Route.SET_TEXT
+        var clipboard: ClipboardManager? = null
+        var clipWritten = false
+        for (step in InsertPlan.steps(blank = false, passwordField = false, editable = editable, textReadable = readable)) {
+            when (step) {
+                InsertPlan.Step.SET_TEXT -> if (node != null && setText(node, text)) {
+                    Store.log("insert route=SET_TEXT chars=${text.length}")
+                    return Route.SET_TEXT
+                }
+
+                InsertPlan.Step.PASTE -> {
+                    val cm = clipboard ?: service.getSystemService(ClipboardManager::class.java).also { clipboard = it }
+                    val old = runCatching { cm.primaryClip }.getOrNull()
+                    clipWritten = setClip(cm, text)
+                    if (clipWritten && node != null && safePaste(node)) {
+                        restoreLater(cm, old)
+                        Store.log("insert route=PASTED chars=${text.length}")
+                        return Route.PASTED
+                    }
+                }
+
+                InsertPlan.Step.COPY -> {
+                    val cm = clipboard ?: service.getSystemService(ClipboardManager::class.java).also { clipboard = it }
+                    if (!clipWritten) setClip(cm, text)
+                    Store.log("insert route=COPIED chars=${text.length}")
+                    toast("클립보드에 복사했어요. 길게 눌러 붙여넣어 주세요")
+                    return Route.COPIED
+                }
             }
         }
-        // No field (or both routes refused): keep the sentence on the clipboard so it can be pasted by hand.
-        setClip(clipboard, text)
-        toast("클립보드에 복사했어요. 길게 눌러 붙여넣어 주세요")
-        return Route.COPIED
+        return Route.FAILED
     }
 
     private fun isEditableField(node: AccessibilityNodeInfo): Boolean =
@@ -84,7 +102,7 @@ class VoiceInserter(private val service: FloatingVoiceService) {
     }.getOrDefault(false)
 
     private fun setText(node: AccessibilityNodeInfo, text: String): Boolean {
-        val existing = node.text?.toString() ?: ""
+        val existing = runCatching { node.text?.toString() }.getOrNull() ?: return false
         val start = node.textSelectionStart
         val end = node.textSelectionEnd
         val plan = InsertPlanner.insert(existing, start, end, text)
@@ -106,15 +124,22 @@ class VoiceInserter(private val service: FloatingVoiceService) {
         return ok
     }
 
-    /** Leaves whatever was on the clipboard before untouched; only restores when there was something. */
+    /**
+     * Leaves whatever was on the clipboard before untouched; only restores when there was something.
+     * 0.1.1 waited 3 s, so the restored copy showed the system clipboard popup again right while the
+     * inserted sentence was being read. The paste is over when ACTION_PASTE returns, so the old clip goes
+     * back 0.8 s later — inside the same moment as the first clipboard write.
+     */
     private fun restoreLater(clipboard: ClipboardManager, old: ClipData?) {
         if (old == null) return
         main.postDelayed({
             runCatching { clipboard.setPrimaryClip(old) }
-        }, 3000)
+        }, RESTORE_DELAY_MS)
     }
 
     private fun toast(message: String) {
         Toast.makeText(service, message, Toast.LENGTH_SHORT).show()
     }
+
+    private companion object { const val RESTORE_DELAY_MS = 800L }
 }

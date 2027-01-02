@@ -4,9 +4,14 @@ import kotlin.math.roundToInt
 
 /** Where the small floating capsule sits, in screen pixels. Pure Kotlin for unit tests. */
 object OverlayPlacement {
-    /** About 30 % of tinykey's 70 %-wide hold-to-talk capsule width; tall enough for a thumb (like the enter key). */
-    const val WIDTH_DP = 88
-    const val HEIGHT_DP = 76
+    /**
+     * v3: the 0.1.1 capsule (88×76dp) × 1.3 so the icon and the hit area are easier for a thumb
+     * (114×99dp, same aspect ratio). Kept as constants so the drawing in FloatingTalkButton scales from them.
+     */
+    const val WIDTH_DP = 114
+    const val HEIGHT_DP = 99
+    /** How much bigger v3 is than the 0.1.1 capsule; the glyph sizes inside the button follow this. */
+    const val SCALE = 1.3
     /** Default gap above the keyboard window and inset from the right edge (before the user drags it). */
     const val GAP_DP = 10
     const val MARGIN_DP = 12
